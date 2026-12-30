@@ -2,7 +2,7 @@
 use crate::SR;
 use crate::utility::*;
 
-pub fn tape_sat(frames: &mut [[f32; 2]], drive: f32, bias: f32, rolloff: f32) {
+pub fn oxide(frames: &mut [[f32; 2]], drive: f32, bias: f32, rolloff: f32) {
     let lp_a = 1.0 - (-2.0 * std::f32::consts::PI * rolloff / SR as f32).exp();
     let mut yl = 0.0f32; let mut yr = 0.0f32;
     let bias_corr = (bias * 1.0).tanh();

@@ -2,15 +2,15 @@
 use crate::SR;
 use crate::utility::*;
 
-pub struct Limiter {
+pub struct Press {
     release: f32, attack: f32, ceiling: f32, env: f32, gain_smooth: f32,
     delay: Vec<[f32; 2]>, di: usize,
 }
 
-impl Limiter {
+impl Press {
     pub fn new(release_ms: f32, ceiling: f32) -> Self {
         let la = 64;  // lookahead samples ~1.33ms
-        Limiter {
+        Press {
             release: (-1.0f32 / (release_ms * 0.001 * SR as f32)).exp(),
             attack: (-1.0f32 / (0.4 * SR as f32)).exp(),  // gain smoothing ~0.4ms
             ceiling, env: 0.0, gain_smooth: 1.0,

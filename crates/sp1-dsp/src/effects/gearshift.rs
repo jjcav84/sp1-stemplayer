@@ -1,4 +1,4 @@
-//! AlterBoy: dual modulated-delay pitch shifter.
+//! Gearshift: dual modulated-delay pitch shifter.
 use crate::SR;
 use crate::utility::*;
 
@@ -36,7 +36,7 @@ impl PitchShift {
     }
 }
 
-pub fn alterboy(frames: &mut [[f32; 2]], semitones: f32, mix: f32) {
+pub fn gearshift(frames: &mut [[f32; 2]], semitones: f32, mix: f32) {
     let mut pl = PitchShift::new(semitones);
     let mut pr = PitchShift::new(semitones);
     for f in frames.iter_mut() {
@@ -47,5 +47,5 @@ pub fn alterboy(frames: &mut [[f32; 2]], semitones: f32, mix: f32) {
     }
 }
 
-// ---- Sie-Q: passive-style tone — wide bell + shelves as biquad chain ----
+// ---- Caliper: passive-style tone — wide bell + shelves as biquad chain ----
 

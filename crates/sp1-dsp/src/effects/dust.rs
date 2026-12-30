@@ -2,7 +2,7 @@
 use crate::SR;
 use crate::utility::*;
 
-pub fn vinyl_texture(frames: &mut [[f32; 2]], level: f32) {
+pub fn dust(frames: &mut [[f32; 2]], level: f32) {
     let mut st: u32 = 0x2f6e2b1;
     let mut rnd = move || { st ^= st << 13; st ^= st >> 17; st ^= st << 5; (st as f32 / u32::MAX as f32) * 2.0 - 1.0 };
     let mut pop_l = 0.0f32; let mut pop_r = 0.0f32;
