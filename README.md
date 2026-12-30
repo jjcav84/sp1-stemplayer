@@ -44,12 +44,35 @@ rustc -O main.rs -o sp1post
 ./sp1post 206    # target length in seconds
 ```
 
-Per stem: EQ, Devil-Loc-style compression, tape saturation with bias,
+Per stem: EQ, machine-shop-rack coloring (Crushdepth/Lathe/Turbine/Anvil/
+Pendulum/Gearshift/Caliper/Shard — see `crates/sp1-dsp/src/effects/`), tape saturation with bias,
 then a gate that restores compositional silence the compressors filled in.
 Stems are summed through a mid/side stage (lows mono-ized below ~120 Hz,
 sides widened), vinyl-dust texture, and a lookahead brickwall limiter.
 Output: four sector-aligned WAVs — the PCM payload starts exactly at
 byte 512 so the device streams in its fast path.
+
+### DSP crate workspace (crates/)
+
+`sp1-dsp` — framework-independent zero-dependency DSP core extracted from the
+mastering chain, with bit-exact parity tests. The machine-shop rack:
+Crushdepth (slow-release crush compressor), Lathe (resonant SVF sweep),
+Turbine (6-stage phaser), Anvil (tempo-synced delay), Pendulum (auto-pan),
+Gearshift (pitch shifter), Caliper (tone EQ), Shard (granular reverse echo),
+plus chain utilities: Boilerroom reverb, Oxide tape saturation, Dust vinyl
+texture, Bulkhead silence gate, Press lookahead limiter, Sluice sidechain,
+Span M/S width.
+
+`sp1-cli` — the `sp1post` batch mastering binary, now a thin driver over sp1-dsp.
+
+`sp1-fx-crushdepth` / `sp1-fx-shard` / `sp1-fx-bulkhead` — proof-of-life
+nice-plug plugins: one cdylib each exports both CLAP and VST3.
+
+```
+cargo build --release
+cargo xtask bundle -p sp1-fx-crushdepth -p sp1-fx-shard -p sp1-fx-bulkhead --release
+# bundles land in target/bundled/*.clap and *.vst3
+```
 
 ### Device (CircuitPython on ESP32-S3)
 

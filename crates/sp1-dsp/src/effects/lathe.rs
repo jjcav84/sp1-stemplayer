@@ -1,4 +1,4 @@
-//! FilterFreak: SVF resonant sweep.
+//! Lathe: SVF resonant sweep.
 use crate::SR;
 use crate::utility::*;
 
@@ -24,7 +24,7 @@ impl Svf {
     }
 }
 
-pub fn filterfreak(frames: &mut [[f32; 2]], basecut: f32, res: f32, depth: f32, lfohz: f32) {
+pub fn lathe(frames: &mut [[f32; 2]], basecut: f32, res: f32, depth: f32, lfohz: f32) {
     let mut fl = Svf::new(basecut, res, depth, lfohz);
     let mut fr = Svf::new(basecut, res, depth, lfohz);
     fr.phase = 0.0;  // linked sweep
@@ -34,5 +34,5 @@ pub fn filterfreak(frames: &mut [[f32; 2]], basecut: f32, res: f32, depth: f32, 
     }
 }
 
-// ---- PhaseMistress: 6-stage allpass phaser, slow LFO ----
+// ---- Turbine: 6-stage allpass phaser, slow LFO ----
 

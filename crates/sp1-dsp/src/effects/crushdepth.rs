@@ -1,15 +1,19 @@
-//! Devil-Loc: brutal slow-release crush.
+//! Crushdepth: brutal slow-release crush.
 use crate::SR;
 use crate::utility::*;
 
-pub struct DevilLoc {
-    release: f32, env: f32, crush: f32, mix: f32,
+pub struct Crushdepth {
+    pub release: f32, env: f32, pub crush: f32, pub mix: f32,
 }
 
-impl DevilLoc {
+impl Crushdepth {
     pub fn new(crush: f32, mix: f32) -> Self {
-        DevilLoc {
-            release: (-1.0f32 / (0.9 * SR as f32)).exp(),  // ~0.9s pumping release
+        Self::with_sr(SR as f32, crush, mix)
+    }
+    // sample-rate agnostic constructor — coefficients recomputed, arithmetic identical
+    pub fn with_sr(sr: f32, crush: f32, mix: f32) -> Self {
+        Crushdepth {
+            release: (-1.0f32 / (0.9 * sr)).exp(),  // ~0.9s pumping release
             env: 0.0, crush, mix,
         }
     }
@@ -25,14 +29,14 @@ impl DevilLoc {
     }
 }
 
-pub fn devilloc(frames: &mut [[f32; 2]], crush: f32, mix: f32) {
-    let mut dl = DevilLoc::new(crush, mix);
-    let mut dr = DevilLoc::new(crush, mix);
+pub fn crushdepth(frames: &mut [[f32; 2]], crush: f32, mix: f32) {
+    let mut dl = Crushdepth::new(crush, mix);
+    let mut dr = Crushdepth::new(crush, mix);
     for f in frames.iter_mut() {
         f[0] = dl.tick(f[0]);
         f[1] = dr.tick(f[1]);
     }
 }
 
-// ---- FilterFreak: state-variable resonant lowpass with slow LFO sweep ----
+// ---- Lathe: state-variable resonant lowpass with slow LFO sweep ----
 

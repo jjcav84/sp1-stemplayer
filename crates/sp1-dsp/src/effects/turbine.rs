@@ -1,8 +1,8 @@
-//! PhaseMistress: 6-stage allpass phaser.
+//! Turbine: 6-stage allpass phaser.
 use crate::SR;
 use crate::utility::*;
 
-pub fn phasemistress(frames: &mut [[f32; 2]], rate: f32, depth: f32, mix: f32) {
+pub fn turbine(frames: &mut [[f32; 2]], rate: f32, depth: f32, mix: f32) {
     // allpass stages with LFO-swept coefficients
     let mut lcoef = [0.0f32; 6];
     let mut rcoef = [0.0f32; 6];
@@ -38,5 +38,5 @@ pub fn phasemistress(frames: &mut [[f32; 2]], rate: f32, depth: f32, mix: f32) {
     }
 }
 
-// ---- PrimalTap: multitap feedback delay, sync to 112bpm ----
+// ---- Anvil: multitap feedback delay, sync to 112bpm ----
 

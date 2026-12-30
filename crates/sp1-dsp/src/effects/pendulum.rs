@@ -1,8 +1,8 @@
-//! PanMan: sine-law auto-panner.
+//! Pendulum: sine-law auto-panner.
 use crate::SR;
 use crate::utility::*;
 
-pub fn panman(frames: &mut [[f32; 2]], rate: f32, depth: f32) {
+pub fn pendulum(frames: &mut [[f32; 2]], rate: f32, depth: f32) {
     let mut phase = 0.0f32;
     for f in frames.iter_mut() {
         phase += rate / SR as f32;
@@ -16,5 +16,5 @@ pub fn panman(frames: &mut [[f32; 2]], rate: f32, depth: f32) {
     }
 }
 
-// ---- AlterBoy: dual modulated-delay pitch shifter, semitone offset, mixed double ----
+// ---- Gearshift: dual modulated-delay pitch shifter, semitone offset, mixed double ----
 

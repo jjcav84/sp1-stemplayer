@@ -1,8 +1,8 @@
-//! PrimalTap: tempo-synced multitap feedback delay.
+//! Anvil: tempo-synced multitap feedback delay.
 use crate::SR;
 use crate::utility::*;
 
-pub fn primaltap(frames: &mut [[f32; 2]], mix: f32, feedback: f32) {
+pub fn anvil(frames: &mut [[f32; 2]], mix: f32, feedback: f32) {
     let beat = SR as f32 * 60.0 / 112.0;  // samples per beat
     let d1 = (beat * 0.75) as usize;      // dotted 8th
     let d2 = (beat * 1.5) as usize;       // dotted quarter
@@ -21,5 +21,5 @@ pub fn primaltap(frames: &mut [[f32; 2]], mix: f32, feedback: f32) {
     }
 }
 
-// ---- PanMan: slow LFO auto-pan with sine law ----
+// ---- Pendulum: slow LFO auto-pan with sine law ----
 

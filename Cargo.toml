@@ -1,7 +1,11 @@
 [workspace]
-members = ["crates/sp1-dsp", "crates/sp1-cli"]
+members = ["crates/sp1-dsp", "crates/sp1-cli", "crates/sp1-fx-crushdepth", "crates/sp1-fx-shard", "crates/sp1-fx-bulkhead", "xtask"]
 resolver = "2"
 
 [profile.release]
 opt-level = 3
 lto = true
+
+[workspace.dependencies]
+nice-plug = { version = "0.4.2", features = ["assert_process_allocs"] }
+nice-plug-xtask = "0.1.1"

@@ -3,20 +3,20 @@
 use sp1_dsp::SR;
 use sp1_dsp::wav::{read_f32_wav, write_s16_wav};
 use sp1_dsp::utility::*;
-use sp1_dsp::effects::reverb::reverb_stereo;
+use sp1_dsp::effects::boilerroom::boilerroom_stereo;
 use sp1_dsp::effects::comp::compress_chain;
-use sp1_dsp::effects::limiter::Limiter;
-use sp1_dsp::effects::gate::Gate;
-use sp1_dsp::effects::tape::tape_sat;
-use sp1_dsp::effects::vinyl::vinyl_texture;
-use sp1_dsp::effects::devilloc::devilloc;
-use sp1_dsp::effects::filterfreak::filterfreak;
-use sp1_dsp::effects::phasemistress::phasemistress;
-use sp1_dsp::effects::primaltap::primaltap;
-use sp1_dsp::effects::panman::panman;
-use sp1_dsp::effects::alterboy::alterboy;
-use sp1_dsp::effects::sieq::sieq;
-use sp1_dsp::effects::crystallizer::crystallizer;
+use sp1_dsp::effects::press::Press;
+use sp1_dsp::effects::bulkhead::Bulkhead;
+use sp1_dsp::effects::oxide::oxide;
+use sp1_dsp::effects::dust::dust;
+use sp1_dsp::effects::crushdepth::crushdepth;
+use sp1_dsp::effects::lathe::lathe;
+use sp1_dsp::effects::turbine::turbine;
+use sp1_dsp::effects::anvil::anvil;
+use sp1_dsp::effects::pendulum::pendulum;
+use sp1_dsp::effects::gearshift::gearshift;
+use sp1_dsp::effects::caliper::caliper;
+use sp1_dsp::effects::shard::shard;
 use sp1_dsp::effects::comp::compress_chain as cc;
 use sp1_dsp::utility::Biquad;
 
@@ -117,7 +117,7 @@ fn main() {
             continue;
         }
         if wets[i - 1] > 0.0 {
-            seg = reverb_stereo(&seg, wets[i - 1]);
+            seg = boilerroom_stereo(&seg, wets[i - 1]);
         }
         // per-stem eq chains: hp -> warmth-tone/squelch peaks -> lp, cascaded for slope
         let eq_chains: [&[(u8, f32, f32, f32)]; 4] = [
@@ -136,12 +136,12 @@ fn main() {
         let drive = [1.6f32, 1.5, 1.25, 1.35][i - 1];
         warm(&mut seg, drive);
 
-        // ---- soundtoys rack per stem ----
+        // ---- machine-shop rack per stem ----
         match i {
-            1 => { devilloc(&mut seg, 1.5, 0.6); sieq(&mut seg); }       // drums: loc-crush + passive tone
-            2 => { filterfreak(&mut seg, 700.0, 0.55, 0.5, 0.09); }     // bass: resonant sweep
-            3 => { crystallizer(&mut seg, 12.0, 85.0, 0.3, 0.12); phasemistress(&mut seg, 0.07, 0.6, 0.45); }  // pads: crystals -> phase drift
-            4 => { alterboy(&mut seg, -7.0, 0.35); primaltap(&mut seg, 0.3, 0.45); panman(&mut seg, 0.11, 0.8); }
+            1 => { crushdepth(&mut seg, 1.5, 0.6); caliper(&mut seg); }       // drums: crushdepth + caliper tone
+            2 => { lathe(&mut seg, 700.0, 0.55, 0.5, 0.09); }     // bass: resonant sweep
+            3 => { shard(&mut seg, 12.0, 85.0, 0.3, 0.12); turbine(&mut seg, 0.07, 0.6, 0.45); }  // pads: crystals -> phase drift
+            4 => { gearshift(&mut seg, -7.0, 0.35); anvil(&mut seg, 0.3, 0.45); pendulum(&mut seg, 0.11, 0.8); }
             _ => {}
         }
 
@@ -153,7 +153,7 @@ fn main() {
             (1.5, 0.10, 14000.0),   // stabs
         ];
         let td = tape_drives[i - 1];
-        tape_sat(&mut seg, td.0, td.1, td.2);
+        oxide(&mut seg, td.0, td.1, td.2);
 
         // M/S per stem: monoize lows, width control
         // drums tight/centered, bass mono lows, pads wide, stabs moderate width
@@ -194,12 +194,12 @@ fn main() {
             for f in seg.iter_mut() { f[0] *= g; f[1] *= g; }
         }
         // per-stem safety limiter — catches sparse-hit overshoots without touching dynamics
-        let mut stemlim = Limiter::new(80.0, 0.95);
+        let mut stemlim = Press::new(80.0, 0.95);
         stemlim.process(&mut seg);
         // silence-restoration gate on dry stems: drums/bass gaps are compositional structure.
-        // threshold relative to normalized material (~0.8 peak): open -48dB, close -60dB
+        // threshold relative to normalized material (~0.8 peak): open -42dB, close -54dB
         if i <= 2 {
-            let mut gate = Gate::new(-42.0, -54.0, 90.0);
+            let mut gate = Bulkhead::new(-42.0, -54.0, 90.0);
             gate.process(&mut seg);
         }
         // sidechain key input: KICK BAND ONLY — lowpass the drum stem at 100Hz so
@@ -241,12 +241,12 @@ fn main() {
     }
     for f in mix.iter_mut() { f[0] *= 0.68; f[1] *= 0.68; }  // headroom into the limiter
     // master tape glue — light drive, ties the bus together
-    tape_sat(&mut mix, 1.35, 0.06, 15000.0);
+    oxide(&mut mix, 1.35, 0.06, 15000.0);
     // vinyl dust — texture layer, quiet but audible in the gaps
-    vinyl_texture(&mut mix, 0.004);
+    dust(&mut mix, 0.004);
     // master M/S: mono everything below 120Hz — club/vinyl safety, then limit
     ms_process(&mut mix, 120.0, 1.0);
-    let mut lim = Limiter::new(50.0, 0.89);
+    let mut lim = Press::new(50.0, 0.89);
     lim.process(&mut mix);
     write_s16_wav("/tmp/sp1mix.wav", &mix);
     let mpeak = mix.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));

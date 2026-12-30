@@ -31,7 +31,7 @@ impl Allpass {
     }
 }
 
-pub fn apxverb_spread(mono: &[f32], wet: f32, room: f32, spread: usize) -> Vec<f32> {
+pub fn boilerroom_spread(mono: &[f32], wet: f32, room: f32, spread: usize) -> Vec<f32> {
     let scale = SR as f32 / 44100.0;
     let combtun: Vec<usize> = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617]
         .iter().map(|&t| (t as f32 * scale) as usize + spread).collect();
@@ -55,12 +55,12 @@ pub fn apxverb_spread(mono: &[f32], wet: f32, room: f32, spread: usize) -> Vec<f
         .collect()
 }
 
-pub fn reverb_stereo(d: &[[f32; 2]], wet: f32) -> Vec<[f32; 2]> {
+pub fn boilerroom_stereo(d: &[[f32; 2]], wet: f32) -> Vec<[f32; 2]> {
     let l: Vec<f32> = d.iter().map(|f| f[0]).collect();
     let r: Vec<f32> = d.iter().map(|f| f[1]).collect();
     let room = 0.85;
-    let lv = apxverb_spread(&l, wet, room, 0);
-    let rv = apxverb_spread(&r, wet, room, 23);
+    let lv = boilerroom_spread(&l, wet, room, 0);
+    let rv = boilerroom_spread(&r, wet, room, 23);
     lv.iter().zip(rv.iter()).map(|(&a, &b)| [a, b]).collect()
 }
 
