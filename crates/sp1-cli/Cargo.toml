@@ -1,0 +1,11 @@
+[package]
+name = "sp1-cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+sp1-dsp = { path = "../sp1-dsp" }
+
+[[bin]]
+name = "sp1post"
+path = "src/main.rs"

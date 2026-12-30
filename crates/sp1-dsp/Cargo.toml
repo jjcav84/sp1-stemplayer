@@ -1,0 +1,9 @@
+[package]
+name = "sp1-dsp"
+version = "0.1.0"
+edition = "2021"
+description = "SP-1 DSP core: zero-dependency effects, instruments, and sector-aligned WAV io"
+
+[lib]
+name = "sp1_dsp"
+path = "src/lib.rs"
