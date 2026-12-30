@@ -138,7 +138,7 @@ fn main() {
 
         // ---- machine-shop rack per stem ----
         match i {
-            1 => { crushdepth(&mut seg, 1.5, 0.6); caliper(&mut seg); }       // drums: loc-crush + passive tone
+            1 => { crushdepth(&mut seg, 1.5, 0.6); caliper(&mut seg); }       // drums: crushdepth + caliper tone
             2 => { lathe(&mut seg, 700.0, 0.55, 0.5, 0.09); }     // bass: resonant sweep
             3 => { shard(&mut seg, 12.0, 85.0, 0.3, 0.12); turbine(&mut seg, 0.07, 0.6, 0.45); }  // pads: crystals -> phase drift
             4 => { gearshift(&mut seg, -7.0, 0.35); anvil(&mut seg, 0.3, 0.45); pendulum(&mut seg, 0.11, 0.8); }
@@ -197,7 +197,7 @@ fn main() {
         let mut stemlim = Press::new(80.0, 0.95);
         stemlim.process(&mut seg);
         // silence-restoration gate on dry stems: drums/bass gaps are compositional structure.
-        // threshold relative to normalized material (~0.8 peak): open -48dB, close -60dB
+        // threshold relative to normalized material (~0.8 peak): open -42dB, close -54dB
         if i <= 2 {
             let mut gate = Bulkhead::new(-42.0, -54.0, 90.0);
             gate.process(&mut seg);
