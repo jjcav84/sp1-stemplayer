@@ -171,18 +171,12 @@ s.waitForBoot {
 			var isgroove = (sct == \grooveA) || (sct == \grooveB) || (sct == \peak);
 			var isbreak = (sct == \breakA) || (sct == \breakB);
 			// back-half dropout — the floor falls out, hats keep rolling
-			if(isgroove && ((h % 5) == 2)) {
+			if(isgroove && ((h % 8) == 3) && ((b % 8) > 1)) {
 				kevents = kevents.reject { |e| (e[0] >= (bt + 2)) && (e[0] < (bt + 4)) };
 				sevents = sevents.reject { |e| (e[0] >= (bt + 2)) && (e[0] < (bt + 4)) };
 			};
-			// drunk bar — every snare lands a half beat late, then the next bar corrects
-			if(isgroove && ((h % 8) == 6)) {
-				sevents = sevents.collect { |e|
-					if((e[0] >= bt) && (e[0] < (bt + 4))) { [e[0] + 0.5, e[1], e[2]] } { e }
-				};
-			};
 			// machine-gun stutter edit — beat 4 replaced by amen-slice retriggers
-			if(isgroove && ((h % 7) == 4)) {
+			if(isgroove && (((b + 2) % 8) == 0)) {
 				kevents = kevents.reject { |e| (e[0] >= (bt + 3)) && (e[0] < (bt + 4)) };
 				sevents = sevents.reject { |e| (e[0] >= (bt + 3)) && (e[0] < (bt + 4)) };
 				8.do { |j|
@@ -194,16 +188,11 @@ s.waitForBoot {
 				revs = revs ++ [[bt + 1.4, 0.5, 2.0, 0]];
 			};
 			// false-start intrusion — the groove tries to return inside a break and gets cut off
-			if(isbreak && ((h % 4) == 1)) {
+			if(isbreak && ((h % 4) == 1) && ((b % 8) >= 4)) {
 				4.do { |q|
 					kevents = kevents ++ [[bt + q, 0.85]];
 				};
 				sevents = sevents ++ [[bt + 1, 0.5, 188], [bt + 3, 0.45, 192]];
-			};
-			// denied rush — the accelerando gets decapitated, one amen slice instead of resolution
-			if((((b + 1) % 8) == 0) && isgroove && ((h % 3) == 0)) {
-				sevents = sevents.reject { |e| (e[0] > (bt + 3.2)) && (e[0] < (bt + 4)) };
-				stutters = stutters ++ [[bt + 3.75, 0.5, 1.3, h % 8]];
 			};
 		};
 		[kevents, sevents, hevents, stutters, revs]
@@ -214,29 +203,32 @@ s.waitForBoot {
 	~kd = ~deltaEncode.(~vev[0]);
 	~sd = ~deltaEncode.(~vev[1]);
 	~hd = ~deltaEncode.(~vev[2]);
+	~clapevts = ~vev[1].select { |e| e[1] > 0.4 }.collect { |e| [e[0] + 0.008, e[1] * 0.5] };
+	~cld = ~deltaEncode.(~clapevts);
 	~ste = ~deltaEncodeE.(~vev[3]);
 	~rve = ~deltaEncodeE.(~vev[4]);
 
 	~dirt = "~/Library/Application Support/SuperCollider/downloaded-quarks/Dirt-Samples/jungle/".standardizePath;
-	~bkick1 = Buffer.read(s, ~dirt ++ "jungle4kick1.wav");
-	~bkick2 = Buffer.read(s, ~dirt ++ "jungle4kick2.wav");
-	~bsnare1 = Buffer.read(s, ~dirt ++ "jungle4snare1.wav");
-	~bsnare2 = Buffer.read(s, ~dirt ++ "jungle4snare2.wav");
-	~bhh = Buffer.read(s, ~dirt ++ "jungle4closedhh.wav");
-	~boh = Buffer.read(s, ~dirt ++ "jungle4openhh.wav");
-	~bride = Buffer.read(s, ~dirt ++ "jungle4ride.wav");
+	~dirt8 = "~/Library/Application Support/SuperCollider/downloaded-quarks/Dirt-Samples/".standardizePath;
+	~bkick1 = Buffer.read(s, ~dirt8 ++ "808bd/BD0050.WAV");
+	~bkick2 = Buffer.read(s, ~dirt8 ++ "808bd/BD0025.WAV");
+	~bsnare1 = Buffer.read(s, ~dirt8 ++ "808sd/SD0050.WAV");
+	~bsnare2 = Buffer.read(s, ~dirt8 ++ "808sd/SD0025.WAV");
+	~bhh = Buffer.read(s, ~dirt8 ++ "808hc/HC10.WAV");
+	~boh = Buffer.read(s, ~dirt8 ++ "808oh/OH10.WAV");
+	~bclap = Buffer.read(s, ~dirt8 ++ "realclaps/2.wav");
 	~bcrash = Buffer.read(s, ~dirt ++ "jungle4crash.wav");
 	~amendir = "~/Library/Application Support/SuperCollider/downloaded-quarks/Dirt-Samples/amencutup/".standardizePath;
 	~amen = ["000_AMENCUT_001.wav", "001_AMENCUT_002.wav", "002_AMENCUT_003.wav", "003_AMENCUT_004.wav", "004_AMENCUT_005.wav", "005_AMENCUT_006.wav", "006_AMENCUT_007.wav", "007_AMENCUT_008.wav"].collect { |f| Buffer.read(s, ~amendir ++ f) };
 	s.sync;
 
 	~kick_bufs = ~kd[1].collect { |a| if(a > 0.5) { ~bkick1.bufnum } { ~bkick2.bufnum } };
-	~kick_rates = ~kd[1].collect { |a, i| if(a > 0.5) { 0.88 + ((i * 3) % 4) * 0.01 } { 0.82 + ((i * 5) % 3) * 0.02 } };
+	~kick_rates = ~kd[1].collect { |a, i| if(a > 0.5) { 0.96 + ((i * 3) % 3) * 0.008 } { 0.9 } };
 	Pbind(\instrument, \brk, \out, drumsBus.index,
 		\dur, Pseq(~kd[0], 1),
 		\buf, Pseq(~kick_bufs, 1),
 		\rate, Pseq(~kick_rates, 1),
-		\amp, Pseq(~kd[1], 1) * 2.0,
+		\amp, Pseq(~kd[1], 1) * 1.7,
 		\pan, 0).play(t);
 
 	~snr_bufs = ~sd[1].collect { |a| if(a > 0.28) { ~bsnare1.bufnum } { ~bsnare2.bufnum } };
@@ -245,16 +237,18 @@ s.waitForBoot {
 		\dur, Pseq(~sd[0], 1),
 		\buf, Pseq(~snr_bufs, 1),
 		\rate, Pseq(~snr_rates, 1),
-		\amp, Pseq(~sd[1], 1) * 2.4,
+		\amp, Pseq(~sd[1], 1) * 1.35,
+		\decay, 0.28,
 		\pan, 0.05).play(t);
 
 	~hat_bufs = ~hd[1].collect { |a, i| if(((i * 7) % 11) == 5) { ~boh.bufnum } { ~bhh.bufnum } };
-	~hat_rates = ~hd[1].collect { |a, i| 1.08 + ((i * 13) % 6) * 0.03 };
+	~hat_rates = ~hd[1].collect { |a, i| 0.98 + ((i * 13) % 4) * 0.015 };
 	Pbind(\instrument, \brk, \out, drumsBus.index,
 		\dur, Pseq(~hd[0], 1),
 		\buf, Pseq(~hat_bufs, 1),
 		\rate, Pseq(~hat_rates, 1),
-		\amp, Pseq(~hd[1], 1) * 2.6,
+		\amp, Pseq(~hd[1], 1) * 1.0,
+		\decay, Pseq(~hat_bufs, 1).collect { |b| if(b == ~boh.bufnum) { 0.5 } { 0.11 } },
 		\pan, Pseq([-0.25, 0.2, -0.15, 0.25], inf)
 	).play(t);
 
@@ -267,7 +261,16 @@ s.waitForBoot {
 		\buf, Pseq(~stut_bufs, 1),
 		\rate, Pseq(~stut_rates, 1),
 		\amp, Pseq(~stut_amps, 1) * 2.0,
+		\decay, 0.06,
 		\pan, 0).play(t);
+
+	Pbind(\instrument, \brk, \out, drumsBus.index,
+		\dur, Pseq(~cld[0], 1),
+		\buf, ~bclap.bufnum,
+		\rate, 1.0,
+		\amp, Pseq(~cld[1], 1) * 1.2,
+		\decay, 0.4,
+		\pan, 0.08).play(t);
 
 	~rev_sorted = ~rve[1];
 	~rev_amps = ~rev_sorted.collect { |e| e[1] };
