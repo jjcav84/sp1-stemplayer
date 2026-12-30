@@ -274,28 +274,32 @@ fn vinyl_texture(frames: &mut [[f32; 2]], level: f32) {
 // downward gate with hysteresis — restores compositional silence that compressor
 // gain-recovery would otherwise fill with amplified tails. peak-follower, per frame.
 struct Gate {
-    open_db: f32, close_db: f32, release_coef: f32, env: f32, open: bool,
+    open_db: f32, close_db: f32, release_coef: f32, env: f32, open: bool, gain: f32,
 }
 impl Gate {
     fn new(open_db: f32, close_db: f32, release_ms: f32) -> Self {
         Gate {
             open_db, close_db,
             release_coef: (-1.0f32 / (release_ms * 0.001 * SR as f32)).exp(),
-            env: 0.0, open: false,
+            env: 0.0, open: false, gain: 0.0,
         }
     }
     fn process(&mut self, frames: &mut [[f32; 2]]) {
         let open_lin = 10f32.powf(self.open_db / 20.0);
         let close_lin = 10f32.powf(self.close_db / 20.0);
+        // ramps, not switches: 5ms open, 20ms close — a decaying tail ends
+        // in a fade, never a mid-sample chop
+        let fade_up = 1.0f32 / (0.002 * SR as f32);
+        let fade_dn = 1.0f32 / (0.020 * SR as f32);
         for f in frames.iter_mut() {
             let peak = f[0].abs().max(f[1].abs());
             self.env = if peak > self.env { peak } else { self.release_coef * self.env + (1.0 - self.release_coef) * peak };
             if self.env > open_lin { self.open = true; }
             if self.env < close_lin { self.open = false; }
-            if !self.open {
-                // hard silence — the composition said rest here
-                f[0] = 0.0; f[1] = 0.0;
-            }
+            let target = if self.open { 1.0f32 } else { 0.0f32 };
+            if self.gain < target { self.gain = (self.gain + fade_up).min(target); }
+            if self.gain > target { self.gain = (self.gain - fade_dn).max(target); }
+            f[0] *= self.gain; f[1] *= self.gain;
         }
     }
 }
@@ -656,6 +660,7 @@ fn main() {
         let chunk0 = format!("/tmp/sp1stem{}_0.wav", i);
         let d = if std::path::Path::new(&chunk0).exists() {
             let mut all: Vec<[f32; 2]> = Vec::new();
+            let mut tails: Vec<(usize, Vec<[f32; 2]>)> = Vec::new();
             for ci in 0..8 {
                 let p = format!("/tmp/sp1stem{}_{}.wav", i, ci);
                 if std::path::Path::new(&p).exists() {
@@ -664,9 +669,30 @@ fn main() {
                     let off = chunk_offsets[ci];
                     let mut taken: Vec<[f32; 2]> = chunk.iter().skip(off).take(exact).cloned().collect();
                     while taken.len() < exact { taken.push([0.0, 0.0]); }
+                    // capture the rendered decay tail beyond the grid end —
+                    // it carries reverb rings and cross-seam swells
+                    let tailstart = off + exact;
+                    let tailend = (tailstart + SR).min(chunk.len());
+                    if tailend > tailstart {
+                        tails.push((all.len(), chunk[tailstart..tailend].to_vec()));
+                    }
                     all.extend(taken);
                 }
             }
+            // overlap-add tails at the seams: decays complete naturally into
+            // the next section instead of being decapitated at the grid line
+            let mut flowed = 0usize;
+            for (seam, tail) in tails.iter() {
+                for (k, s) in tail.iter().enumerate() {
+                    let idx = seam + k;
+                    if idx < all.len() {
+                        all[idx][0] += s[0];
+                        all[idx][1] += s[1];
+                    }
+                }
+                flowed += tail.len();
+            }
+            eprintln!("stem{}: {} tail frames flowed across seams", i, flowed);
             eprintln!("stem{}: concatenated {} frames from chunks", i, all.len());
             all
         } else {

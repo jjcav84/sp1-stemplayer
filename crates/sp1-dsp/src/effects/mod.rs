@@ -1,0 +1,14 @@
+pub mod reverb;
+pub mod comp;
+pub mod limiter;
+pub mod gate;
+pub mod tape;
+pub mod vinyl;
+pub mod devilloc;
+pub mod filterfreak;
+pub mod phasemistress;
+pub mod primaltap;
+pub mod panman;
+pub mod alterboy;
+pub mod sieq;
+pub mod crystallizer;

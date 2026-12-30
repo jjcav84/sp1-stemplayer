@@ -120,8 +120,10 @@ SynthDef(\bell, { |out=0, freq=880, amp=0.2, sustain=1.6, pan=0, bright=0.4|
     Out.ar(out, sig * env);
 }).add;
 
-SynthDef(\brk, { |out=0, buf=0, rate=1, amp=0.5, pan=0|
+SynthDef(\brk, { |out=0, buf=0, rate=1, amp=0.5, pan=0, decay=10|
 	var sig = PlayBuf.ar(1, buf, rate * BufRateScale.kr(buf), doneAction: 2);
+	var env = EnvGen.ar(Env.linen(0.001, 0, decay, 1, -6));
+	sig = sig * env;
 	sig = HPF.ar(sig, 40);
 	sig = sig + (sig * 3).softclip * 0.15;
 	Out.ar(out, Pan2.ar(sig * amp, pan));
