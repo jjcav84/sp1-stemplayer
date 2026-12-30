@@ -8,6 +8,10 @@ pub struct Biquad {
 impl Biquad {
     // kind: 0=lowpass 1=highpass 2=peaking(gain_db, negative=squelch notch)
     pub fn new_kind(kind: u8, freq: f32, q: f32, gain_db: f32, sr: f32) -> Self {
+        // stability/validity guard: frequencies at or above Nyquist produce
+        // meaningless coefficients and can NaN the cascade — clamp with margin.
+        // inert at 48 kHz for every offline-chain usage (max 10 kHz vs 21.6 kHz limit)
+        let freq = freq.min(0.45 * sr).max(1.0);
         let w0 = 2.0 * std::f32::consts::PI * freq / sr;
         let cw = w0.cos();
         let sw = w0.sin();
@@ -51,6 +55,14 @@ impl Biquad {
         if self.x1.abs() < 1e-20 { self.x1 = 0.0; }
         if self.x2.abs() < 1e-20 { self.x2 = 0.0; }
         y
+    }
+    // capture/restore filter memory across coefficient rebuilds — avoids
+    // the click a fresh zero-state biquad would cause mid-stream
+    pub fn clone_state(&self) -> (f32, f32) {
+        (self.x1, self.x2)
+    }
+    pub fn restore_state(&mut self, s: (f32, f32)) {
+        self.x1 = s.0; self.x2 = s.1;
     }
 }
 

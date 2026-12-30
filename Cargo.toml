@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sp1-dsp", "crates/sp1-cli", "crates/sp1-fx-crushdepth", "crates/sp1-fx-shard", "crates/sp1-fx-bulkhead", "xtask"]
+members = ["crates/sp1-dsp", "crates/sp1-cli", "crates/sp1-fx-crushdepth", "crates/sp1-fx-shard", "crates/sp1-fx-bulkhead", "crates/sp1-fx-lathe", "crates/sp1-fx-turbine", "crates/sp1-fx-anvil", "crates/sp1-fx-pendulum", "crates/sp1-fx-gearshift", "crates/sp1-fx-caliper", "xtask"]
 resolver = "2"
 
 [profile.release]

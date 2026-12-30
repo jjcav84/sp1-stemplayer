@@ -3,21 +3,32 @@ use crate::SR;
 use crate::utility::*;
 
 pub struct PitchShift {
-    buf: Vec<f32>, idx: usize, phase: f32, sweep_rate: f32, window: f32,
+    buf: Vec<f32>, idx: usize, phase: f32, sweep_rate: f32, window: f32, sr: f32,
+    pub semitones: f32,
 }
 
 impl PitchShift {
     pub fn new(semitones: f32) -> Self {
+        Self::with_sr(SR as f32, semitones)
+    }
+    pub fn with_sr(sr: f32, semitones: f32) -> Self {
         let ratio = 2f32.powf(semitones / 12.0);
+        let scale = sr / 48000.0;
+        let buflen = (4096.0 * scale).ceil() as usize;
         PitchShift {
-            buf: vec![0.0; 4096], idx: 0, phase: 0.0,
-            sweep_rate: (1.0 - ratio) * SR as f32,  // samples/sec drift
-            window: 1400.0,
+            buf: vec![0.0; buflen], idx: 0, phase: 0.0,
+            sweep_rate: (1.0 - ratio) * sr,  // samples/sec drift
+            window: 1400.0 * scale, sr, semitones,
         }
+    }
+    pub fn set_semitones(&mut self, st: f32) {
+        self.semitones = st;
+        let ratio = 2f32.powf(st / 12.0);
+        self.sweep_rate = (1.0 - ratio) * self.sr;
     }
     pub fn tick(&mut self, x: f32, phaseoff: f32) -> f32 {
         self.buf[self.idx] = x;
-        self.phase += self.sweep_rate / SR as f32;
+        self.phase += self.sweep_rate / self.sr;
         let window = self.window;
         let mut acc = 0.0f32;
         for tap in 0..2 {
@@ -47,5 +58,4 @@ pub fn gearshift(frames: &mut [[f32; 2]], semitones: f32, mix: f32) {
     }
 }
 
-// ---- Caliper: passive-style tone — wide bell + shelves as biquad chain ----
 

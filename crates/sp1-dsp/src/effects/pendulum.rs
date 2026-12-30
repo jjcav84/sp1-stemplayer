@@ -16,5 +16,25 @@ pub fn pendulum(frames: &mut [[f32; 2]], rate: f32, depth: f32) {
     }
 }
 
-// ---- Gearshift: dual modulated-delay pitch shifter, semitone offset, mixed double ----
 
+
+// stateful streaming form — identical arithmetic
+pub struct PendulumFx {
+    phase: f32, sr: f32,
+    pub rate: f32, pub depth: f32,
+}
+
+impl PendulumFx {
+    pub fn with_sr(sr: f32, rate: f32, depth: f32) -> Self {
+        PendulumFx { phase: 0.0, sr, rate, depth }
+    }
+    pub fn tick(&mut self, inl: f32, inr: f32) -> [f32; 2] {
+        self.phase += self.rate / self.sr;
+        if self.phase > 1.0 { self.phase -= 1.0; }
+        let pos = (self.phase * 2.0 * std::f32::consts::PI).sin() * self.depth;
+        let angle = (pos * 0.5 + 0.5) * std::f32::consts::FRAC_PI_2;
+        let gl = angle.cos(); let gr = angle.sin();
+        let mid = (inl + inr) * 0.5;
+        [mid * gl * 1.4, mid * gr * 1.4]
+    }
+}
