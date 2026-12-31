@@ -17,3 +17,4 @@ pub mod transfer;
 pub mod forge;
 pub mod chorus;
 pub mod spaces;
+pub mod harmonizer;
