@@ -7,6 +7,7 @@ use crate::math::{F32Ext, F64Ext};
 use alloc::vec::Vec;
 use crate::composition::*;
 use crate::instruments::{apxperc::ApxPerc, bell::Bell, brk::{Brk, BrkRev}, juno::Juno, pulseplus::PulsePlus};
+use crate::synth::osc::Noise;
 use crate::wav::read_f32_wav;
 use crate::machines::emtplate::EmtPlate;
 use crate::synth::filter::Hpf;
@@ -132,11 +133,14 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             if e.t >= t0 && e.t < t1 {
                 if e.slice > 0 || e.decay == 0.06 {
                     let buf = bank.amen_slice(e.slice);
-                    let v = Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr);
+                    let mut v = Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr);
+                    v.colorize((e.t * 2654435.761) as u32 ^ (e.slice as u32) << 4, sr, e.decay);
                     drum_voices.push(DrumVoice::Amen { v, slice: e.slice });
                 } else {
                     let buf = bank.buf(&e.buf, e.slice);
-                    drum_voices.push(DrumVoice::Fwd(Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr)));
+                    let mut v = Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr);
+                    v.colorize((e.t * 2654435.761) as u32 ^ (e.slice as u32) << 4 ^ 0x1234abcd, sr, e.decay);
+                    drum_voices.push(DrumVoice::Fwd(v));
                 }
             }
             di += 1;
@@ -199,7 +203,10 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             let e = &bells[belli];
             if e.t >= t0 && e.t < t1 {
                 if let Some(m) = e.midi {
-                    bell_voices.push(Bell::new(sr, midicps(m) * BELL_DET, 1.9, e.pan, 0.5));
+                    let mut b = Bell::new(sr, midicps(m) * BELL_DET, 1.9, e.pan, 0.5);
+                    let mut nz = Noise::new(((e.t * 2654435.761) as u32 ^ 0xbe11).max(1));
+                    b.amp_var = 1.0 + nz.tick() * 0.05;
+                    bell_voices.push(b);
                 }
             }
             belli += 1;

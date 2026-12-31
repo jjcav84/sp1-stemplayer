@@ -11,6 +11,8 @@ pub struct Bell {
     env: EnvGen,
     s1: SinOsc, s2: SinOsc, s3: SinOsc, s4: SinOsc,
     freq: f32, bright: f32, pan: f32,
+    /// per-hit performance variance — renderer sets per event, default 1.0
+    pub amp_var: f32,
     pub done: bool,
 }
 
@@ -20,6 +22,7 @@ impl Bell {
             env: EnvGen::perc(sr, 0.002, sustain, -6.0),
             s1: SinOsc::new(sr), s2: SinOsc::new(sr), s3: SinOsc::new(sr), s4: SinOsc::new(sr),
             freq, bright, pan,
+            amp_var: 1.0,
             done: false,
         }
     }
@@ -36,6 +39,6 @@ impl Bell {
             self.done = true;
         }
         let [l, r] = pan2(sig, self.pan);
-        [l * env, r * env]
+        [l * env * self.amp_var, r * env * self.amp_var]
     }
 }
