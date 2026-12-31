@@ -16,3 +16,4 @@ pub mod sp1200;
 pub mod transfer;
 pub mod forge;
 pub mod chorus;
+pub mod spaces;
