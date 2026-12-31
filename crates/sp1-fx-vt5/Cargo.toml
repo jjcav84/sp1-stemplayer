@@ -1,0 +1,12 @@
+[package]
+name = "sp1-fx-vt5"
+version = "0.1.0"
+edition = "2021"
+description = "SP-1 VT-5 — DW Fearn VT-5 passive LC tube mastering EQ"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+nice-plug = { workspace = true }
+sp1-dsp = { path = "../sp1-dsp" }
