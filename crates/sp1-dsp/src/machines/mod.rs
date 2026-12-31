@@ -6,3 +6,4 @@ pub mod moog;
 pub mod linndrum;
 pub mod tanzmaus;
 pub mod system700;
+pub mod tb303;
