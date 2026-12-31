@@ -10,3 +10,7 @@ pub mod tb303;
 pub mod rev2;
 pub mod manley_slam;
 pub mod vt5;
+pub mod nvelope;
+pub mod cutter;
+pub mod ds404;
+pub mod nseq2;
