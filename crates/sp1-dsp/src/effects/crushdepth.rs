@@ -38,5 +38,4 @@ pub fn crushdepth(frames: &mut [[f32; 2]], crush: f32, mix: f32) {
     }
 }
 
-// ---- Lathe: state-variable resonant lowpass with slow LFO sweep ----
 

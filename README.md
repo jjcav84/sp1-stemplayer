@@ -65,14 +65,23 @@ Span M/S width.
 
 `sp1-cli` — the `sp1post` batch mastering binary, now a thin driver over sp1-dsp.
 
-`sp1-fx-crushdepth` / `sp1-fx-shard` / `sp1-fx-bulkhead` — proof-of-life
-nice-plug plugins: one cdylib each exports both CLAP and VST3.
+`sp1-fx-*` — the full machine-shop rack as plugins: Crushdepth, Shard,
+Bulkhead, Lathe, Turbine, Anvil, Pendulum, Gearshift, Caliper. One cdylib
+each, built on nice-plug, exporting both CLAP and VST3; DSP lives in
+framework-independent `sp1-dsp` and the plugin crates are thin adapters.
+Headless — hosts render the parameter UI; parameters are smoothed
+per-sample and automation-safe.
 
 ```
 cargo build --release
-cargo xtask bundle -p sp1-fx-crushdepth -p sp1-fx-shard -p sp1-fx-bulkhead --release
+cargo xtask bundle -p sp1-fx-crushdepth -p sp1-fx-shard -p sp1-fx-bulkhead \
+  -p sp1-fx-lathe -p sp1-fx-turbine -p sp1-fx-anvil \
+  -p sp1-fx-pendulum -p sp1-fx-gearshift -p sp1-fx-caliper --release
 # bundles land in target/bundled/*.clap and *.vst3
 ```
+
+Prebuilt bundles (Linux/macOS/Windows, no toolchain needed) are on the
+[releases page](https://github.com/jjcav84/sp1-stemplayer/releases).
 
 ### Device (CircuitPython on ESP32-S3)
 
