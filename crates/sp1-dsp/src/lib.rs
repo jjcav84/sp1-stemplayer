@@ -12,3 +12,4 @@ pub mod effects;
 pub mod synth;
 pub mod instruments;
 pub mod machines;
+pub mod composition;
