@@ -6,7 +6,10 @@ use sp1_dsp::composition::midicps;
 fn probe_zap_chord() {
     let sr = 48000.0;
     let mut voices: Vec<Juno> = [57.0f32, 60.0, 64.0].iter().map(|&m| {
-        let mut v = Juno::new(sr, midicps(m) * 1.0046238, 0.35, 0.35, 0.004, 0.15, 0.003, 0.3, 900.0, 3800.0, 0.16, 0.0, 0.1);
+        let fenvdec: f32 = std::env::var("FENVDEC").ok().and_then(|s| s.parse().ok()).unwrap_or(0.16);
+        let reso: f32 = std::env::var("RESO").ok().and_then(|s| s.parse().ok()).unwrap_or(0.35);
+        let cut: f32 = std::env::var("CUTOFF").ok().and_then(|s| s.parse().ok()).unwrap_or(900.0);
+        let mut v = Juno::new(sr, midicps(m) * 1.0046238, 0.35, reso, 0.004, 0.15, 0.003, 0.3, cut, 3800.0, fenvdec, 0.0, 0.1);
         v.level = 0.4 * 0.45;
         v
     }).collect();

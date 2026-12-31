@@ -189,8 +189,8 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             if e.t >= t0 && e.t < t1 {
             if let Some(chord) = &e.midis {
                 for &m in chord {
-                    let mut v = Juno::new(sr, midicps(m) * DET8, 0.35, 0.35, 0.004, 0.15,
-                        0.003, 0.3, 900.0, 3800.0, 0.16, 0.0, 0.1);
+                    let mut v = Juno::new(sr, midicps(m) * DET8, 0.35, 0.75, 0.004, 0.15,
+                        0.003, 0.3, 1400.0, 3800.0, 0.4, 0.0, 0.1);
                     v.level = 0.4 * 0.45;
                     v.colorize((e.t * 2654435.761) as u32 ^ ((m as u32) << 8) ^ 0x5a5a5a5a);
                     zap_voices.push(v);
@@ -231,7 +231,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
 
         let mut l = [0.0f32; 2];
         for v in zap_voices.iter_mut() { let o = v.tick(); l[0] += o[0]; l[1] += o[1]; }
-        for v in bell_voices.iter_mut() { let o = v.tick(); l[0] += o[0] * 0.16; l[1] += o[1] * 0.16; }
+        for v in bell_voices.iter_mut() { let o = v.tick(); l[0] += o[0] * 0.12; l[1] += o[1] * 0.12; }
         lead_buf[s][0] += l[0]; lead_buf[s][1] += l[1];
         zap_voices.retain(|v| !v.done);
         bell_voices.retain(|v| !v.done);
@@ -305,6 +305,96 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             f[0] *= g;
             f[1] *= g;
         }
+    }
+
+    // ---- print stage: converter/monitor color ----
+    // apogee x genelec x adam — the user directive: nothing in a real playback
+    // chain is transparent, and the print shouldn't be either. three characters
+    // blended subtle: apogee converter warmth (even harmonics + LF weight),
+    // genelec controlled presence, adam ribbon-tweeter air. applied to every
+    // stem as the last stage before the write — this IS the print color.
+    {
+        fn rbj_lowshelf(sr: f32, f0: f32, db: f32) -> [f32; 5] {
+            let a = 10f32.powf(db / 40.0);
+            let w0 = 2.0 * core::f32::consts::PI * f0 / sr;
+            let alpha = w0.sin() / 2.0 * core::f32::consts::SQRT_2;
+            let cw = w0.cos();
+            let tsas = 2.0 * a.sqrt() * alpha;
+            let b0 = a * ((a + 1.0) - (a - 1.0) * cw + tsas);
+            let b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw);
+            let b2 = a * ((a + 1.0) - (a - 1.0) * cw - tsas);
+            let a0 = (a + 1.0) + (a - 1.0) * cw + tsas;
+            let a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cw);
+            let a2 = (a + 1.0) + (a - 1.0) * cw - tsas;
+            [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
+        }
+        fn rbj_highshelf(sr: f32, f0: f32, db: f32) -> [f32; 5] {
+            let a = 10f32.powf(db / 40.0);
+            let w0 = 2.0 * core::f32::consts::PI * f0 / sr;
+            let alpha = w0.sin() / 2.0 * core::f32::consts::SQRT_2;
+            let cw = w0.cos();
+            let tsas = 2.0 * a.sqrt() * alpha;
+            let b0 = a * ((a + 1.0) + (a - 1.0) * cw + tsas);
+            let b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cw);
+            let b2 = a * ((a + 1.0) + (a - 1.0) * cw - tsas);
+            let a0 = (a + 1.0) - (a - 1.0) * cw + tsas;
+            let a1 = 2.0 * ((a - 1.0) + (a + 1.0) * cw);
+            let a2 = (a + 1.0) - (a - 1.0) * cw - tsas;
+            [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
+        }
+        fn rbj_peak(sr: f32, f0: f32, db: f32, q: f32) -> [f32; 5] {
+            let a = 10f32.powf(db / 40.0);
+            let w0 = 2.0 * core::f32::consts::PI * f0 / sr;
+            let alpha = w0.sin() / (2.0 * q);
+            let cw = w0.cos();
+            let b0 = 1.0 + alpha * a;
+            let b1 = -2.0 * cw;
+            let b2 = 1.0 - alpha * a;
+            let a0 = 1.0 + alpha / a;
+            let a1v = -2.0 * cw;
+            let a2 = 1.0 - alpha / a;
+            [b0 / a0, b1 / a0, b2 / a0, a1v / a0, a2 / a0]
+        }
+        struct Bq { c: [f32; 5], x1: f32, x2: f32, y1: f32, y2: f32 }
+        impl Bq {
+            fn new(c: [f32; 5]) -> Self { Bq { c, x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 } }
+            fn tick(&mut self, x: f32) -> f32 {
+                let y = self.c[0] * x + self.c[1] * self.x1 + self.c[2] * self.x2
+                    - self.c[3] * self.y1 - self.c[4] * self.y2;
+                self.x2 = self.x1; self.x1 = x;
+                self.y2 = self.y1; self.y1 = y;
+                y
+            }
+        }
+        let print_one = |buf: &mut [[f32; 2]], sr: f32| {
+            let mut ls = [Bq::new(rbj_lowshelf(sr, 90.0, 0.6)), Bq::new(rbj_lowshelf(sr, 90.0, 0.6))];
+            let mut pk = [Bq::new(rbj_peak(sr, 2800.0, 0.7, 0.6)), Bq::new(rbj_peak(sr, 2800.0, 0.7, 0.6))];
+            let mut hs = [Bq::new(rbj_highshelf(sr, 9500.0, 1.5)), Bq::new(rbj_highshelf(sr, 9500.0, 1.5))];
+            // dc blocker for the even-harmonic stage — transformers pass no dc
+            let dc_r = (-2.0f32 * core::f32::consts::PI * 3.0 / sr).exp();
+            let mut dc_x = [0.0f32; 2];
+            let mut dc_y = [0.0f32; 2];
+            for f in buf.iter_mut() {
+                for ch in 0..2 {
+                    let mut x = f[ch];
+                    x = ls[ch].tick(x);
+                    x = pk[ch].tick(x);
+                    x = hs[ch].tick(x);
+                    // apogee even harmonics: gentle asymmetric curvature, ~-40dB
+                    // 2nd harmonic at program level — warmth not distortion
+                    x = x + 0.018 * x * x;
+                    // dc block: y = x - x1 + r*y1
+                    let y = x - dc_x[ch] + dc_r * dc_y[ch];
+                    dc_x[ch] = x;
+                    dc_y[ch] = y;
+                    f[ch] = y;
+                }
+            }
+        };
+        print_one(&mut drums_buf, sr);
+        print_one(&mut bass_buf, sr);
+        print_one(&mut pads_buf, sr);
+        print_one(&mut lead_buf, sr);
     }
 
     Stems { drums: drums_buf, bass: bass_buf, pads: pads_buf, lead: lead_buf }
