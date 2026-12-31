@@ -1,0 +1,7 @@
+//! machines — instrument-voice families modeled on classic hardware.
+//! Distinct from instruments/ (SC ports): these are hardware topologies.
+
+pub mod roland;
+pub mod moog;
+pub mod linndrum;
+pub mod tanzmaus;
