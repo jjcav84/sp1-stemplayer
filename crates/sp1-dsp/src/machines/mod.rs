@@ -14,3 +14,7 @@ pub mod nvelope;
 pub mod cutter;
 pub mod ds404;
 pub mod nseq2;
+pub mod foundry;
+pub mod gauge;
+pub mod smithy;
+pub mod micrometer;
