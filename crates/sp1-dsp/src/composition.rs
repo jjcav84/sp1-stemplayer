@@ -91,7 +91,7 @@ pub fn drum_score() -> DrumScore {
             let amp = [1.0, 0.84, 0.92, 0.82][q] * base;
             kicks.push(DrumEvt { t: bt + q as f64 + jit, amp: amp as f32, fq: 0.0 });
             if (hh + q) % 11 == 4 {
-                kicks.push(DrumEvt { t: bt + q as f64 + jit - 0.06, amp: amp as f32 * 0.35, fq: 0.0 });
+                kicks.push(DrumEvt { t: bt + q as f64 + jit - 0.035, amp: amp as f32 * 0.28, fq: 0.0 });
             }
         }
         if hh > 10 { kicks.push(DrumEvt { t: bt + 1.5 + hh2 as f64 * 0.004, amp: (base * 0.3) as f32, fq: 0.0 }); }

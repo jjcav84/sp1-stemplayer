@@ -139,7 +139,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
                 } else {
                     let buf = bank.buf(&e.buf, e.slice);
                     let mut v = Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr);
-                    v.colorize((e.t * 2654435.761) as u32 ^ (e.slice as u32) << 4 ^ 0x1234abcd, sr, e.decay);
+                    v.colorize_machine((e.t * 2654435.761) as u32 ^ (e.slice as u32) << 4 ^ 0x1234abcd, sr, e.decay);
                     drum_voices.push(DrumVoice::Fwd(v));
                 }
             }
@@ -253,6 +253,35 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             let (wl, wr) = plate.tick(mono_send);
             f[0] += wl * wet;
             f[1] += wr * wet;
+        }
+    }
+
+    // ---- drum-bus staging limiter ----
+    // the kick rings overlap and sum constructively — without protection the
+    // bus flat-tops the s16 print and the clipped low end flaps. fast attack
+    // (0.5ms — drums are transients), ceiling 0.85, release 120ms.
+    {
+        // static trim first: overlapping kick rings sum the bus past full scale
+        // continuously — a limiter working that hard becomes the sound. trim so
+        // the limiter catches transient overshoots only.
+        for f in drums_buf.iter_mut() {
+            f[0] *= 0.62;
+            f[1] *= 0.62;
+        }
+        let ceil = 0.85f32;
+        let att = (-1.0f32 / (0.0005 * sr)).exp();
+        let rel = (-1.0f32 / (0.120 * sr)).exp();
+        let mut g = 1.0f32;
+        for f in drums_buf.iter_mut() {
+            let pk = f[0].abs().max(f[1].abs());
+            let target = if pk * g > ceil { ceil / pk.max(1e-9) } else { 1.0 };
+            g = if target < g {
+                att * g + (1.0 - att) * target
+            } else {
+                rel * g + (1.0 - rel) * target
+            };
+            f[0] *= g;
+            f[1] *= g;
         }
     }
 
