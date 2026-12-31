@@ -19,6 +19,11 @@ import adafruit_cs42l42
 import sp1_controls
 import sp1_wavplayer
 
+try:
+    import sp1_fx
+except ImportError:
+    sp1_fx = None
+
 __version__ = "3.2.0"
 
 STEMS = (0, 1, 2, 3)  # stem per fader, left to right
@@ -457,10 +462,12 @@ def _bar(v):
 class FaderMix:
     """The four faders, wired to a `Player`'s four voices."""
 
-    def __init__(self, player, controls, taper=TAPER, poll=FADER_POLL, measure=False):
+    def __init__(self, player, controls, taper=TAPER, poll=FADER_POLL, measure=False, rack=None):
         self.player = player
         self.controls = controls
         self.taper = taper
+        self.rack = rack  # FXRack or None — mutes multiply into every level
+        self.fx_modal = False  # True: FADER4 is the filter sweep, not stem 4
         self.per_chunk = poll_count(poll, player.nstems)
         self.next = 0
 
@@ -484,13 +491,22 @@ class FaderMix:
             self._set(i, self._raw[i])
 
     def _set(self, i, raw):
-        """One fader's raw reading -> both banks' level for that stem."""
+        """One fader's raw reading -> both banks' level for that stem.
+
+        In fx_modal the fourth fader is the filter sweep instead: the stem
+        keeps the level it had when the punch landed, and its fader comes
+        back as a level when the punch releases."""
         g = self._scale(raw)
         if self.taper != 1:
             g = g**self.taper
+        if self.fx_modal and i == 3 and self.rack is not None:
+            self.rack.set_sweep(g)
+            return
+        mute = self.rack.mutes[i] if self.rack is not None and i < len(self.rack.mutes) else 1.0
         self.levels[i] = g
-        self._voice[i].level = g
-        self._voice[self._n + i].level = g
+        eff = g * mute
+        self._voice[i].level = eff
+        self._voice[self._n + i].level = eff
 
     def poll(self, player=None, stats=None):
         """The `on_chunk` hook. Signature takes the player's two arguments so
@@ -978,6 +994,14 @@ def run(
         controls = sp1_controls.Controls(
             buttons=buttons, faders=True, battery=False, charger=False
         )
+        # the performance layer allocates before the player's banks so the
+        # echo's contiguous buffer wins the heap. degrade, never brick.
+        rack = None
+        if sp1_fx is not None:
+            try:
+                rack = sp1_fx.FXRack()
+            except MemoryError:
+                rack = None
         player = sp1_wavplayer.Player(
             song,
             audio,
@@ -988,9 +1012,15 @@ def run(
             mixer_pad=mixer_pad,
             mixer_buffer=mixer_buffer,
         )
-        mix = FaderMix(player, controls, taper=taper, poll=poll, measure=measure)
+        if rack is not None:
+            rack.bind(player.mixer)
+            player.chain = rack.tail
+        mix = FaderMix(player, controls, taper=taper, poll=poll, measure=measure, rack=rack)
+        perf = None
         if buttons:
             transport = Transport(audio, controls, step=volume_step)
+            if rack is not None:
+                perf = sp1_fx.PerformanceButtons(controls, rack, mix)
 
         mix.transport = transport
         need = max(player.stems)
@@ -1052,6 +1082,11 @@ def run(
                 % (volume_step, volume_step * -CS_MIN_DB)
             )
             print("  level: %s" % transport.meter())
+            if rack is not None:
+                print(
+                    "  performance: TRACK1-4 kill stems, PLAY punch FX "
+                    "(filter sweep on FADER4, echo %d ms)" % rack.echo_ms
+                )
         else:
             print(
                 "  buttons: off (buttons=False) -- the hook is the plain "
@@ -1087,6 +1122,8 @@ def run(
 
         def tick(p, st):
             mix.poll()
+            if perf is not None:
+                perf.poll()
             skip = transport.poll() if transport is not None else 0
             if watch is not None:
                 watch(p, st, mix)

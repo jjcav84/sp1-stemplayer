@@ -244,6 +244,7 @@ class Player:
 
         self._open()
         self._started = False
+        self.chain = None  # an FXRack tail when the performance layer is wired
         self.stats = {}
 
     # -- the mixer, sized to the chunk -------------------------------------
@@ -532,7 +533,10 @@ class Player:
         if not self._started:
             # Audio.play() mutes across the swap and leaves the mute where it
             # found it, so the caller's `muted` state survives this.
-            self.audio.play(self.mixer)
+            # `chain` is the FX rack's tail when one is wired — the output
+            # plays the chain, the chain pulls the mixer, same samples either
+            # way, so this is the one substitution point for effects.
+            self.audio.play(self.chain if self.chain is not None else self.mixer)
             self._started = True
 
         st = {
