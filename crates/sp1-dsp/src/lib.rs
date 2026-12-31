@@ -22,6 +22,7 @@ pub mod synth;
 pub mod instruments;
 pub mod machines;
 pub mod swing;
+pub mod mastering;
 pub mod composition;
 pub mod frontend;
 #[cfg(feature = "std")]

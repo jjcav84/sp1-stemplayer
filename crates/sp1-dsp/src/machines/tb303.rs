@@ -116,6 +116,12 @@ impl Tb303 {
         t.set_slide(60.0);
         t
     }
+    /// the gate closing — the 303's VCA is a GATE, not just a decay:
+    /// notes that aren't tied end with a fast release at the step boundary,
+    /// which is what makes rests actual silence
+    pub fn release(&mut self) {
+        self.env_decay_coef = (-1.0 / (5.0 * 0.001 * self.sr)).exp();
+    }
     pub fn set_slide(&mut self, ms: f32) {
         self.slide_time_ms = ms;
         // exponential glide: frequency slews toward target with fixed tau
@@ -130,9 +136,14 @@ impl Tb303 {
             self.target_freq = freq;
         }
         self.accent = accent.clamp(0.0, 1.0);
-        // accent job 1+2: harder filter envelope and VCA hit
-        self.filter_env = 1.0 + accent * 0.8;
-        self.vca_env = 1.0 + accent * 0.5;
+        // legato means NO retrigger — the tie continues the existing
+        // envelope while the pitch slews. resetting envelopes on a legato
+        // note is the most common 303-emulation bug
+        if !(legato && self.slide_on) {
+            // accent job 1+2: harder filter envelope and VCA hit
+            self.filter_env = 1.0 + accent * 0.8;
+            self.vca_env = 1.0 + accent * 0.5;
+        }
         // accent job 3: accented notes ring LONGER — decay scales with accent
         let decay_ms = self.base_decay_ms * (1.0 + accent * 1.5);
         self.env_decay_coef = (-1.0 / (decay_ms * 0.001 * self.sr)).exp();

@@ -130,8 +130,8 @@ impl FetLimiter {
 /// the full mastering chain: transformer in, tube input stage, ELOP glue,
 /// FET peak-catch, tube output stage, MANLEY IRON out. stereo-linked GR
 pub struct Slam {
-    elop_l: Elop, elop_r: Elop,
-    fet_l: FetLimiter, fet_r: FetLimiter,
+    pub elop_l: Elop, pub elop_r: Elop,
+    pub fet_l: FetLimiter, pub fet_r: FetLimiter,
     pub drive: f32,
     sr: f32,
 }
