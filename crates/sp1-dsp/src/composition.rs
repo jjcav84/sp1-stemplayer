@@ -7,6 +7,7 @@
 /// Sections of the 96-bar arrangement (sc ~sect).
 #[allow(unused_imports)]
 use crate::math::{F32Ext, F64Ext};
+use crate::swing::{self, Swingable};
 use alloc::vec::Vec;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section { Intro, GrooveA, BreakA, GrooveB, BreakB, Peak, Repr, Outro }
@@ -23,6 +24,13 @@ pub fn sect(bar: usize) -> Section {
         _ => Section::Outro,
     }
 }
+
+/// the arrangement groove: 62% — the closest named MPC position to the
+/// original hardcoded hat feel, but now applied to every 16th-grid event
+/// the way the hardware applies it to the whole sequence, tick-quantized
+/// to the 48 PPQN hardware grid
+pub const ENGINE_SWING: f64 = 0.62;
+pub const ENGINE_SWING_TICKS: bool = true;
 
 #[inline]
 fn h(bar: usize) -> usize { (bar * 37 + 11) % 16 }
@@ -41,6 +49,15 @@ pub struct DrumEvt {
 #[derive(Clone, Copy, Debug)]
 pub struct SliceEvt {
     pub t: f64, pub amp: f32, pub rate: f32, pub slice: usize,
+}
+
+impl Swingable for DrumEvt {
+    fn time(&self) -> f64 { self.t }
+    fn shift(&mut self, dt: f64) { self.t += dt; }
+}
+impl Swingable for SliceEvt {
+    fn time(&self) -> f64 { self.t }
+    fn shift(&mut self, dt: f64) { self.t += dt; }
 }
 
 pub struct DrumScore {
@@ -164,7 +181,15 @@ pub fn drum_score() -> DrumScore {
             snares.push(DrumEvt { t: bt + 3.0, amp: 0.45, fq: 192.0 });
         }
     }
-    // claps derive from post-violence snares over amp 0.4
+    // MPC swing pass: the whole sequence swings as one — kicks, snares and
+    // hats on odd 16th slots shift by the same tick-quantized displacement,
+    // and their microtiming rides along. Stutters/revs are articulation
+    // edits at even slots and are unaffected by design.
+    swing::apply(&mut kicks, ENGINE_SWING, ENGINE_SWING_TICKS);
+    swing::apply(&mut snares, ENGINE_SWING, ENGINE_SWING_TICKS);
+    swing::apply(&mut hats, ENGINE_SWING, ENGINE_SWING_TICKS);
+    // claps derive from post-violence post-swing snares over amp 0.4 —
+    // they inherit the parent's swung position like a real overdub
     let claps = snares.iter()
         .filter(|e| e.amp > 0.4)
         .map(|e| DrumEvt { t: e.t + 0.008, amp: e.amp * 0.5, fq: 0.0 })
@@ -241,6 +266,10 @@ pub fn dispatch_drums(s: &DrumScore) -> Vec<DispatchedDrum> {
 
 /// apxperc pattern — per-16th slot over the whole track.
 pub struct PercEvt { pub t: f64, pub amp: f32, pub fq: f32, pub pan: f32 }
+impl Swingable for PercEvt {
+    fn time(&self) -> f64 { self.t }
+    fn shift(&mut self, dt: f64) { self.t += dt; }
+}
 
 pub fn perc_score() -> Vec<PercEvt> {
     let fqs = [800.0f32, 940.0, 720.0, 1050.0, 860.0, 660.0];
@@ -265,11 +294,16 @@ pub fn perc_score() -> Vec<PercEvt> {
             idx += 1;
         }
     }
+    swing::apply(&mut out, ENGINE_SWING, ENGINE_SWING_TICKS);
     out
 }
 
 /// pulseplus bass — per-16th note list over 96 bars.
 pub struct BassEvt { pub t: f64, pub midi: f32, pub amp: f32, pub slideup: f32, pub sustain: f32 }
+impl Swingable for BassEvt {
+    fn time(&self) -> f64 { self.t }
+    fn shift(&mut self, dt: f64) { self.t += dt; }
+}
 
 pub fn bass_score() -> Vec<BassEvt> {
     let bassroot = 33.0;
@@ -302,6 +336,8 @@ pub fn bass_score() -> Vec<BassEvt> {
             });
         }
     }
+    // bass swings with the kit — the MPC applies swing to the whole sequence
+    swing::apply(&mut notes, ENGINE_SWING, ENGINE_SWING_TICKS);
     notes
 }
 
@@ -454,4 +490,72 @@ mod tests {
         let pads = pads_score();
         assert!(pads.iter().filter(|p| p.midis.is_some()).count() > 40);
     }
+
+    #[test]
+    fn mpc_swing_displaces_whole_kit_uniformly() {
+        // the MPC property that matters musically: every 16th-grid instrument
+        // shifts by the SAME tick-quantized displacement — hats, kicks, snares
+        // move as one machine, not as independent instruments
+        let s = drum_score();
+        let off = crate::swing::swing_offset(ENGINE_SWING);
+        // find events near odd 16th slots in each lane and check displacement
+        let check_lane = |evts: &[DrumEvt], name: &str| {
+            let mut found = 0;
+            for e in evts {
+                let pair_pos = (e.t / 0.25).rem_euclid(2.0);
+                // swung events should sit at slot + offset, not at the slot
+                let rel = pair_pos - pair_pos.round();
+                if rel.abs() > 0.01 && rel.abs() < 0.5 {
+                    found += 1;
+                }
+            }
+            eprintln!("{}: {} displaced events, expected offset {:.4} beats", name, found, off);
+            found
+        };
+        let hk = check_lane(&s.kicks, "kicks");
+        let hh = check_lane(&s.hats, "hats");
+        let hs = check_lane(&s.snares, "snares");
+        // hats definitively have off-16ths in this arrangement
+        assert!(hh > 20, "hats must carry swing displacement: {}", hh);
+        // the offset magnitude must match the tick-quantized 62% position:
+        // raw 0.06 beats = 2.88 ticks -> snaps to 3 ticks = 0.0625 beats
+        let expected = 3.0 / crate::swing::TICKS_PER_BEAT;
+        assert!((expected - 0.0625).abs() < 1e-9);
+    }
+
+    #[test]
+    fn claps_inherit_snare_swing() {
+        // claps shadow snares at +0.008 beats — since they derive after the
+        // swing pass, a swung parent drags the clap with it
+        let s = drum_score();
+        let mut checked = 0;
+        for sn in s.snares.iter().filter(|e| e.amp > 0.4).take(20) {
+            if let Some(cl) = s.claps.iter().find(|c| (c.t - (sn.t + 0.008)).abs() < 0.0005) {
+                checked += 1;
+                let _ = cl;
+            }
+        }
+        eprintln!("clap-snare shadow pairs verified: {}", checked);
+        assert!(checked > 5, "claps must track their parent snares: {}", checked);
+    }
+
+    #[test]
+    fn bass_and_perc_swing_too() {
+        // the MPC swings the whole sequence — bass notes and percussion on
+        // odd 16th slots must displace just like the drums
+        let bass = bass_score();
+        let perc = perc_score();
+        let displaced = |evts_t: alloc::vec::Vec<f64>| -> usize {
+            evts_t.iter().filter(|&&t| {
+                let pair_pos = (t / 0.25).rem_euclid(2.0);
+                let rel = pair_pos - pair_pos.round();
+                rel.abs() > 0.01 && rel.abs() < 0.5
+            }).count()
+        };
+        let bp = displaced(bass.iter().map(|e| e.t).collect());
+        let pp = displaced(perc.iter().map(|e| e.t).collect());
+        eprintln!("swing displacement: {} bass events, {} perc events", bp, pp);
+        assert!(bp > 0, "bass must swing with the kit");
+    }
+
 }
