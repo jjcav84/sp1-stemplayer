@@ -8,6 +8,8 @@ use alloc::vec::Vec;
 use crate::composition::*;
 use crate::instruments::{apxperc::ApxPerc, bell::Bell, brk::{Brk, BrkRev}, juno::Juno, pulseplus::PulsePlus};
 use crate::wav::read_f32_wav;
+use crate::machines::emtplate::EmtPlate;
+use crate::synth::filter::Hpf;
 
 /// Sample bank — the Dirt-Samples files the arrangement uses.
 pub struct SampleBank {
@@ -158,6 +160,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             if e.t >= t0 && e.t < t1 {
                 let mut v = PulsePlus::new(sr, midicps(e.midi), e.sustain, 0.35, 0.001, 0.05, e.slideup, 0.07);
                 v.level = e.amp;
+                v.colorize((e.t * 2654435.761) as u32 ^ (e.midi as u32) << 8);
                 bass_voices.push(v);
             }
             bi += 1;
@@ -170,6 +173,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
                     let mut v = Juno::new(sr, midicps(m) * DET25, 2.4, 0.35, 0.35, 0.3,
                         0.003, 0.4, 1500.0, 0.0, 0.2, 0.3, 0.08);
                     v.level = 0.4 * e.voice;
+                    v.colorize((e.t * 2654435.761) as u32 ^ (m as u32) << 8);
                     pad_voices.push(v);
                 }
             }
@@ -184,6 +188,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
                     let mut v = Juno::new(sr, midicps(m) * DET8, 0.35, 0.35, 0.004, 0.15,
                         0.003, 0.3, 900.0, 3800.0, 0.16, 0.0, 0.1);
                     v.level = 0.4 * 0.45;
+                    v.colorize((e.t * 2654435.761) as u32 ^ ((m as u32) << 8) ^ 0x5a5a5a5a);
                     zap_voices.push(v);
                 }
             }
@@ -224,5 +229,76 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
         zap_voices.retain(|v| !v.done);
         bell_voices.retain(|v| !v.done);
     }
+    // ---- drum-bus spatial stage: plate send ----
+    // the sterility fix. dry stems keep full articulation; the send is
+    // highpassed at 250hz so the kick's sub bed stays dry and centered while
+    // snare/hat transients gain a physical room. pre-delay 20ms separates
+    // source from plate — the hit stays carved, the dimension arrives after.
+    // wet 11%: dimension without mud. plate decay 1.6s — tight for drums.
+    {
+        let mut plate = EmtPlate::new(sr);
+        plate.set_decay(1.6);
+        plate.pre_delay_ms = 20.0;
+        let mut send_hp = Hpf::new(sr, 250.0);
+        let wet = 0.17f32;
+        for f in drums_buf.iter_mut() {
+            let mono_send = send_hp.tick((f[0] + f[1]) * 0.5);
+            let (wl, wr) = plate.tick(mono_send);
+            f[0] += wl * wet;
+            f[1] += wr * wet;
+        }
+    }
+
+    // ---- bass-bus limiter ----
+    // exposed low-end moments blow out: the pulseplus tanh already saturates
+    // per-voice, but overlapping slides pile up. bass-law limiting: slower
+    // attack (4ms) than a drum limiter — sub frequencies need a fraction of
+    // a cycle before gain moves or the limiter itself becomes a distortion
+    // source. ceiling 0.75, release 150ms tracks program not waveform.
+    {
+        let ceil = 0.75f32;
+        let att = (-1.0f32 / (0.004 * sr)).exp();
+        let rel = (-1.0f32 / (0.150 * sr)).exp();
+        let mut g = 1.0f32;
+        for f in bass_buf.iter_mut() {
+            let pk = f[0].abs().max(f[1].abs());
+            let target = if pk * g > ceil { ceil / pk.max(1e-9) } else { 1.0 };
+            g = if target < g {
+                att * g + (1.0 - att) * target
+            } else {
+                rel * g + (1.0 - rel) * target
+            };
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+
+    // ---- lead-bus trim + limiter ----
+    // stabs read too sharp: drop the bus 2.5db, then a fast-attack peak
+    // limiter at 0.7 catches the zap transients. limiter law: envelope
+    // follower on the stereo peak, gain smoothed down fast (1ms) and
+    // released over 80ms — transparent on sustained material, bites only
+    // the stab fronts.
+    {
+        let trim = 0.75f32; // -2.5db
+        let ceil = 0.70f32;
+        let att = (-1.0f32 / (0.001 * sr)).exp();
+        let rel = (-1.0f32 / (0.080 * sr)).exp();
+        let mut g = 1.0f32;
+        for f in lead_buf.iter_mut() {
+            f[0] *= trim;
+            f[1] *= trim;
+            let pk = f[0].abs().max(f[1].abs());
+            let target = if pk * g > ceil { ceil / pk.max(1e-9) } else { 1.0 };
+            g = if target < g {
+                att * g + (1.0 - att) * target
+            } else {
+                rel * g + (1.0 - rel) * target
+            };
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+
     Stems { drums: drums_buf, bass: bass_buf, pads: pads_buf, lead: lead_buf }
 }

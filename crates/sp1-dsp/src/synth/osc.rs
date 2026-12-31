@@ -108,6 +108,33 @@ impl Noise {
     }
 }
 
+/// drift — analog-oscillator pitch wander as a mean-reverting random walk
+/// (Ornstein-Uhlenbeck process): hardware oscillators never sit exactly on
+/// pitch, they wander a few cents on a ~1 second timescale, and no two voices
+/// wander together. Deterministic per seed — the composition stays reproducible.
+pub struct Drift {
+    noise: Noise,
+    value: f32,
+    amount: f32,
+}
+
+impl Drift {
+    /// amount = max deviation as a frequency fraction (0.0023 ~= 4 cents)
+    pub fn new(seed: u32, amount: f32) -> Self {
+        Drift { noise: Noise::new(seed), value: 0.0, amount }
+    }
+    /// frequency multiplier wandering in 1.0 +- amount.
+    /// OU constants: reversion 2e-5/sample ~= 1s time constant at 48k;
+    /// step scaled so the stationary std lands near amount/2.
+    pub fn tick(&mut self) -> f32 {
+        let step = self.noise.tick() * self.amount * 3.16e-3;
+        self.value += step - self.value * 2.0e-5;
+        if self.value > self.amount { self.value = self.amount; }
+        if self.value < -self.amount { self.value = -self.amount; }
+        1.0 + self.value
+    }
+}
+
 /// SC .softclip — exactly the UGen: perfectly linear region from -0.5 to +0.5,
 /// then the rational curve (|x| - 0.25) / x, asymptoting to +-1.
 #[inline]
