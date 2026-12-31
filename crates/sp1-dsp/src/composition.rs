@@ -29,7 +29,7 @@ pub fn sect(bar: usize) -> Section {
 /// original hardcoded hat feel, but now applied to every 16th-grid event
 /// the way the hardware applies it to the whole sequence, tick-quantized
 /// to the 48 PPQN hardware grid
-pub const ENGINE_SWING: f64 = 0.66;
+pub const ENGINE_SWING: f64 = 0.62;
 pub const ENGINE_SWING_TICKS: bool = true;
 
 #[inline]
@@ -234,7 +234,7 @@ pub fn dispatch_drums(s: &DrumScore) -> Vec<DispatchedDrum> {
             buf: if e.amp > 0.5 { DrumBuf::Kick1 } else { DrumBuf::Kick2 },
             slice: 0,
             rate: if e.amp > 0.5 { 0.96 + ((i * 3) % 3) as f32 * 0.008 } else { 0.9 },
-            amp: e.amp * 1.7, decay: 0.85, pan: 0.0,
+            amp: e.amp * 1.7, decay: 0.88, pan: 0.0,
         });
     }
     for e in &s.snares {
