@@ -24,6 +24,8 @@ pub struct Juno {
     freq: f32, detune: f32, resonance: f32, cutoff: f32,
     fenvamt: f32, lfoamt: f32, lforate: f32, chorusmix: f32,
     sr: f32,
+    /// amp*voice levelScale — set by the renderer per-event
+    pub level: f32,
     pub done: bool,
 }
 
@@ -47,6 +49,7 @@ impl Juno {
             drc: DelayC::new(sr, 0.03, 0.012),
             freq, detune, resonance, cutoff, fenvamt, lfoamt, lforate, chorusmix,
             sr,
+            level: 1.0,
             done: false,
         }
     }
@@ -89,7 +92,7 @@ impl Juno {
         if self.env.done {
             self.done = true;
         }
-        [outl * env * 0.5, outr * env * 0.5]
+        [outl * env * 0.5 * self.level, outr * env * 0.5 * self.level]
     }
 }
 

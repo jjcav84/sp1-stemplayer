@@ -18,6 +18,8 @@ pub struct PulsePlus {
     pulse: PulseBl,
     moog: MoogFf,
     freq: f32, resonance: f32,
+    /// amp*voice — renderer sets per event
+    pub level: f32,
     pub done: bool,
 }
 
@@ -32,6 +34,7 @@ impl PulsePlus {
             pulse: PulseBl::new(sr),
             moog: MoogFf::new(sr, 900.0),
             freq, resonance,
+            level: 1.0,
             done: false,
         }
     }
@@ -51,7 +54,7 @@ impl PulsePlus {
         if self.env.done {
             self.done = true;
         }
-        let out = sig * env * 0.5;
+        let out = sig * env * 0.5 * self.level;
         [out, out]
     }
 }
