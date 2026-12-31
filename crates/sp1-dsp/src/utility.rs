@@ -1,4 +1,7 @@
 //! Shared primitives: biquads, EQ chains, M/S folding, warmth, one-pole filters.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::SR;
 
 pub struct Biquad {
@@ -12,7 +15,7 @@ impl Biquad {
         // meaningless coefficients and can NaN the cascade — clamp with margin.
         // inert at 48 kHz for every offline-chain usage (max 10 kHz vs 21.6 kHz limit)
         let freq = freq.min(0.45 * sr).max(1.0);
-        let w0 = 2.0 * std::f32::consts::PI * freq / sr;
+        let w0 = 2.0 * core::f32::consts::PI * freq / sr;
         let cw = w0.cos();
         let sw = w0.sin();
         let (b0, b1, b2, a0, a1, a2);
@@ -103,7 +106,7 @@ pub fn warm(frames: &mut [[f32; 2]], drive: f32) {
 }
 
 pub fn lowpass1(x: &[f32], cutoff: f32) -> Vec<f32> {
-    let a = 1.0 - (-2.0 * std::f32::consts::PI * cutoff / SR as f32).exp();
+    let a = 1.0 - (-2.0 * core::f32::consts::PI * cutoff / SR as f32).exp();
     let mut y = 0.0f32;
     x.iter().map(|&s| { y += a * (s - y); y }).collect()
 }

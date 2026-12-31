@@ -1,4 +1,7 @@
 //! Shard: granular reverse pitch-shifted echo.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::SR;
 use crate::utility::*;
 
@@ -23,7 +26,7 @@ pub fn shard(frames: &mut [[f32; 2]], semitones: f32, grain_ms: f32, feedback: f
             let rpos = (widx as f32 - back).rem_euclid(len as f32);
             let i0 = (rpos as usize).min(len - 1);
             let frac = rpos - i0 as f32;
-            let fade = (phase[t] * std::f32::consts::PI).sin().powi(2);  // smooth grain edges
+            let fade = (phase[t] * core::f32::consts::PI).sin().powi(2);  // smooth grain edges
             gl += (bufl[i0] + frac * (bufl[(i0 + 1) % len] - bufl[i0])) * fade;
             gr += (bufr[i0] + frac * (bufr[(i0 + 1) % len] - bufr[i0])) * fade;
         }
@@ -76,7 +79,7 @@ impl ShardFx {
             let rpos = (self.widx as f32 - back).rem_euclid(len as f32);
             let i0 = (rpos as usize).min(len - 1);
             let frac = rpos - i0 as f32;
-            let fade = (self.phase[t] * std::f32::consts::PI).sin().powi(2);
+            let fade = (self.phase[t] * core::f32::consts::PI).sin().powi(2);
             gl += (self.bufl[i0] + frac * (self.bufl[(i0 + 1) % len] - self.bufl[i0])) * fade;
             gr += (self.bufr[i0] + frac * (self.bufr[(i0 + 1) % len] - self.bufr[i0])) * fade;
         }

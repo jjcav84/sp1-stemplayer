@@ -1,4 +1,7 @@
 //! Caliper: passive-style presence/air EQ.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::SR;
 use crate::utility::*;
 

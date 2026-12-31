@@ -1,4 +1,6 @@
 //! Turbine: 6-stage allpass phaser.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::SR;
 use crate::utility::*;
 
@@ -13,11 +15,11 @@ pub fn turbine(frames: &mut [[f32; 2]], rate: f32, depth: f32, mix: f32) {
     for f in frames.iter_mut() {
         phase += rate / SR as f32;
         if phase > 1.0 { phase -= 1.0; }
-        let lfo = (phase * 2.0 * std::f32::consts::PI).sin() * 0.5 + 0.5;
+        let lfo = (phase * 2.0 * core::f32::consts::PI).sin() * 0.5 + 0.5;
         for s in 0..6 {
             let freq = base[s] * (1.0 - depth * 0.5 + depth * lfo);
             // first-order allpass coef
-            let k = (std::f32::consts::PI * freq / SR as f32).tan();
+            let k = (core::f32::consts::PI * freq / SR as f32).tan();
             let coef = (k - 1.0) / (k + 1.0);
             lcoef[s] = coef; rcoef[s] = coef;
         }
@@ -59,14 +61,14 @@ impl TurbineFx {
         let base: [f32; 6] = [220.0, 740.0, 1600.0, 3300.0, 5200.0, 7500.0];
         self.phase += self.rate / self.sr;
         if self.phase > 1.0 { self.phase -= 1.0; }
-        let lfo = (self.phase * 2.0 * std::f32::consts::PI).sin() * 0.5 + 0.5;
+        let lfo = (self.phase * 2.0 * core::f32::consts::PI).sin() * 0.5 + 0.5;
         for s in 0..6 {
             let freq = base[s] * (1.0 - self.depth * 0.5 + self.depth * lfo);
             // stability clamp: tan() explodes as freq approaches sr/2 and NaNs
             // the cascade. at 48 kHz the sweep tops out at 11.25 kHz — this
             // clamp only bites at low sample rates or abuse
             let freq = freq.min(0.42 * self.sr);
-            let k = (std::f32::consts::PI * freq / self.sr).tan();
+            let k = (core::f32::consts::PI * freq / self.sr).tan();
             let coef = (k - 1.0) / (k + 1.0);
             self.lcoef[s] = coef; self.rcoef[s] = coef;
         }

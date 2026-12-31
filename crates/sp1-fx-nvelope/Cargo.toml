@@ -1,0 +1,12 @@
+[package]
+name = "sp1-fx-nvelope"
+version = "0.1.0"
+edition = "2021"
+description = "SP-1 nvelope — elysia nvelope transient shaper — differential envelope, no threshold"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+nice-plug = { workspace = true }
+sp1-dsp = { path = "../sp1-dsp" }

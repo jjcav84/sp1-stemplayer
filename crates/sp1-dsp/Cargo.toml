@@ -7,3 +7,10 @@ description = "SP-1 DSP core: zero-dependency effects, instruments, and sector-a
 [lib]
 name = "sp1_dsp"
 path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+libm = "0.2"
