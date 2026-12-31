@@ -1,6 +1,9 @@
 //! Delays: DelayC and CombC with SC's 4-point 3rd-order Hermite interpolation.
 
 /// 4-point, 3rd-order Hermite (x-form) — exact SC cubicinterp.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 #[inline]
 pub fn cubicinterp(x: f32, y0: f32, y1: f32, y2: f32, y3: f32) -> f32 {
     let c0 = y1;

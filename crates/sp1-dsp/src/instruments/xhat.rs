@@ -1,5 +1,7 @@
 //! xhat — six-pulse metallic cluster, band-limited into hat territory.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::{Bpf, Hpf};
 use crate::synth::osc::{Noise, PulseBl};

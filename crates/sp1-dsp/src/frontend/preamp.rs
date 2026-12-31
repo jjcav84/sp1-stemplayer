@@ -3,7 +3,10 @@
 //!   2. harmonic profile: class-A/tube asymmetric (even) vs push-pull symmetric (odd)
 //!   3. impedance loading: reactive tilt from mic-coil interaction
 
-use std::f32::consts::PI;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
+use core::f32::consts::PI;
 
 /// one-pole lowpass for band split
 struct Lp { a: f32, z: f32 }

@@ -2,7 +2,9 @@
 //! Literal names, literal math: these enforce mechanical constraints on
 //! grooves and cutterheads, not vibes.
 
-use std::f64::consts::PI as PI64;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use core::f64::consts::PI as PI64;
 
 #[inline]
 fn zap(x: f64) -> f64 { if x.abs() < 1e-20 { 0.0 } else { x } }
@@ -51,7 +53,7 @@ pub struct Elliptical {
 impl Elliptical {
     /// knee 60–300 Hz typical; slope fixed 12 dB/oct per stage pair
     pub fn new(sr: f32, knee: f32) -> Self {
-        let q = std::f32::consts::FRAC_1_SQRT_2;
+        let q = core::f32::consts::FRAC_1_SQRT_2;
         Elliptical {
             lp_s: [SvfLp::new(sr, knee, q), SvfLp::new(sr, knee, q)],
             lateral_peak: 0.0, vertical_peak: 0.0,
@@ -240,7 +242,7 @@ mod tests {
         let mut maxs = 0.0f32;
         for i in 0..4800 {
             let t = i as f32 / sr;
-            let x = (2.0 * std::f32::consts::PI * 60.0 * t).sin() * 0.5;
+            let x = (2.0 * core::f32::consts::PI * 60.0 * t).sin() * 0.5;
             let [l, r] = e.tick(x, -x); // side-only signal
             if i > 2400 { maxs = maxs.max((l - r).abs()); }
         }
@@ -254,7 +256,7 @@ mod tests {
         let mut maxs = 0.0f32;
         for i in 0..4800 {
             let t = i as f32 / sr;
-            let x = (2.0 * std::f32::consts::PI * 5000.0 * t).sin() * 0.5;
+            let x = (2.0 * core::f32::consts::PI * 5000.0 * t).sin() * 0.5;
             let [l, r] = e.tick(x, -x);
             if i > 2400 { maxs = maxs.max((l - r).abs()); }
         }
@@ -269,7 +271,7 @@ mod tests {
         for i in 0..4800 {
             let t = i as f32 / sr;
             // pure 8kHz sibilant — max acceleration content
-            let x = (2.0 * std::f32::consts::PI * 8000.0 * t).sin() * 0.4;
+            let x = (2.0 * core::f32::consts::PI * 8000.0 * t).sin() * 0.4;
             let y = a.tick(x);
             if i > 2400 { peak = peak.max(y.abs()); }
         }

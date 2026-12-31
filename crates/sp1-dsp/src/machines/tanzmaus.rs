@@ -4,6 +4,9 @@
 //! sine-with-pitch-fall. Hats/cymbals on the real unit are digital —
 //! modeled with our metallic cluster in the same spirit.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::{Bpf, Hpf};
 use crate::synth::osc::{Noise, SinOsc};

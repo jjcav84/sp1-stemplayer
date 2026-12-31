@@ -1,5 +1,7 @@
 //! bell — the RDJ music-box voice: sine + partials, long exponential decay.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::osc::SinOsc;
 use crate::synth::pan::pan2;

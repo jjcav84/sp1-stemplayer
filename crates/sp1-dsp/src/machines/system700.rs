@@ -7,7 +7,10 @@
 //!   717 analog sequencer (3×12)
 //! 709 S&H / 706 LFO / 716 mixer behaviorally match the 100M versions.
 
-use std::f32::consts::PI;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
+use core::f32::consts::PI;
 use crate::synth::osc::SawDpw;
 use crate::synth::filter::MoogFf;
 

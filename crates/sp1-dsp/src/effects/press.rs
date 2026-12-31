@@ -1,4 +1,7 @@
 //! Lookahead brickwall limiter with smoothed gain trajectory.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::SR;
 use crate::utility::*;
 

@@ -2,7 +2,10 @@
 //! feeding a denormal-safe FDN late tail. No convolution IRs, no static
 //! mic-placement lock-in — geometry and absorption coefficients only.
 
-use std::f32::consts::PI;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
+use core::f32::consts::PI;
 
 const C: f32 = 343.0; // speed of sound m/s
 

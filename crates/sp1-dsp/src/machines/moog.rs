@@ -2,7 +2,10 @@
 //! MoogFF (the 904A ladder) lives in synth::filter; here: the 914 Fixed
 //! Filter Bank, the 902 VCA/ring-mod, the 911 envelope, noise source.
 
-use std::f64::consts::PI as PI64;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
+use core::f64::consts::PI as PI64;
 use crate::synth::osc::Noise;
 
 /// The 914 Fixed Filter Bank — 14 bandpass resonators at fixed frequencies.
@@ -163,7 +166,7 @@ mod tests {
         let mut peak = 0.0f32;
         for i in 0..96_000 {
             let t = i as f32 / 48000.0;
-            peak = peak.max(fb.tick((2.0 * std::f32::consts::PI * 1000.0 * t).sin() * 0.5));
+            peak = peak.max(fb.tick((2.0 * core::f32::consts::PI * 1000.0 * t).sin() * 0.5));
         }
         assert!(peak > 0.01, "open band silent");
         let mut peak2 = 0.0f32;
@@ -172,7 +175,7 @@ mod tests {
         fb2.set_band(6, 1.0);
         for i in 0..96_000 {
             let t = i as f32 / 48000.0;
-            peak2 = peak2.max(fb2.tick((2.0 * std::f32::consts::PI * 40.0 * t).sin() * 0.5));
+            peak2 = peak2.max(fb2.tick((2.0 * core::f32::consts::PI * 40.0 * t).sin() * 0.5));
         }
         assert!(peak2 < peak * 0.3, "40Hz leaking through 1kHz band: {}", peak2);
     }

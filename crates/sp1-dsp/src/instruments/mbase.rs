@@ -1,6 +1,8 @@
 //! mbase — deep sub kick: sine body with a big pitch-drop envelope, reinforced
 //! by a half-frequency sub sine, driven through tanh.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::osc::SinOsc;
 

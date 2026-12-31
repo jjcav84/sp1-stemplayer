@@ -2,6 +2,8 @@
 //! these: rate-shifted mono samples through HPF 40, a linen(-6) envelope,
 //! and a parallel softclip crunch stage.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::Hpf;
 use crate::synth::osc::softclip;

@@ -8,6 +8,8 @@
 //! CombC 0.321/0.429 stereo delay, linen env.
 //! Ported to: same osc stack, MoogFF ladder, stereo CombC delays.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::delay::CombC;
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::MoogFf;

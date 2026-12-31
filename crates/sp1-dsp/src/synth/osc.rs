@@ -4,6 +4,8 @@
 /// Exact port of the sc3-plugins MCLDOscUGens SawDPW audio-rate loop:
 /// phase in [-1,1) advancing by 2f/sr; val = phase^2; output is the
 /// difference of successive vals scaled by sr/(8f(1-f/sr)).
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 pub struct SawDpw {
     phase: f64,
     val: f32,
@@ -47,11 +49,11 @@ impl PulseBl {
     #[inline]
     fn dirichlet(x: f64, n2_1: f64) -> f64 {
         // sin(pi*(2N+1)*x) / ((2N+1) sin(pi*x)); removable singularity at integers
-        let denom = (std::f64::consts::PI * x).sin();
+        let denom = (core::f64::consts::PI * x).sin();
         if denom.abs() < 1e-9 {
             return 1.0;
         }
-        ((std::f64::consts::PI * n2_1 * x).sin()) / (n2_1 * denom)
+        ((core::f64::consts::PI * n2_1 * x).sin()) / (n2_1 * denom)
     }
     pub fn tick(&mut self, freq: f32, duty: f32) -> f32 {
         self.phase += (freq / self.sr) as f64;
@@ -80,7 +82,7 @@ impl SinOsc {
         SinOsc { phase: 0.0, sr }
     }
     pub fn tick(&mut self, freq: f32) -> f32 {
-        let out = (self.phase * 2.0 * std::f64::consts::PI).sin() as f32;
+        let out = (self.phase * 2.0 * core::f64::consts::PI).sin() as f32;
         self.phase += (freq / self.sr) as f64;
         if self.phase >= 1.0 { self.phase -= 1.0; }
         out

@@ -2,7 +2,9 @@
 //! Four measurable behaviors: on-axis response, proximity effect
 //! (pressure-gradient physics), transient slew rounding, polar pattern.
 
-use std::f32::consts::PI;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use core::f32::consts::PI;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum PolarPattern { Omni, Cardioid, Fig8 }
@@ -30,7 +32,7 @@ impl LowShelf {
         let a = 10.0f32.powf(gain_db / 40.0);
         let w = 2.0 * PI * fc / sr;
         let cw = w.cos();
-        let alpha = w.sin() / 2.0 * std::f32::consts::SQRT_2;
+        let alpha = w.sin() / 2.0 * core::f32::consts::SQRT_2;
         let sa = 2.0 * alpha * a.sqrt();
         let b0 = a * ((a + 1.0) - (a - 1.0) * cw + sa);
         let b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw);

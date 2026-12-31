@@ -2,6 +2,9 @@
 //! and XLine. Voices instantiate one per trigger; `done` maps to doneAction:2.
 
 /// One segment of an envelope.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 #[derive(Clone, Copy)]
 pub struct Seg {
     pub target: f32,

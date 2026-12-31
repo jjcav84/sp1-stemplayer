@@ -2,6 +2,9 @@
 //! render_sec*.scd pipeline: walks the deterministic score, schedules voice
 //! instances per bus, sums, and hands raw stereo stems to the mastering chain.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::composition::*;
 use crate::instruments::{apxperc::ApxPerc, bell::Bell, brk::{Brk, BrkRev}, juno::Juno, pulseplus::PulsePlus};
 use crate::wav::read_f32_wav;

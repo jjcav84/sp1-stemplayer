@@ -1,9 +1,11 @@
 //! Tape-style biased saturation with HF rolloff.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::SR;
 use crate::utility::*;
 
 pub fn oxide(frames: &mut [[f32; 2]], drive: f32, bias: f32, rolloff: f32) {
-    let lp_a = 1.0 - (-2.0 * std::f32::consts::PI * rolloff / SR as f32).exp();
+    let lp_a = 1.0 - (-2.0 * core::f32::consts::PI * rolloff / SR as f32).exp();
     let mut yl = 0.0f32; let mut yr = 0.0f32;
     let bias_corr = (bias * 1.0).tanh();
     for f in frames.iter_mut() {

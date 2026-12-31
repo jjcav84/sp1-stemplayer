@@ -5,6 +5,8 @@
 //! "clean" where the Moog ladder gets juicy). Signature: the width comes
 //! from detuned VCO pairs spread across stereo, not a chorus effect.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::Rlpf;
 use crate::synth::osc::{Noise, PulseBl, SawDpw};

@@ -1,4 +1,7 @@
 //! Gearshift: dual modulated-delay pitch shifter.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::SR;
 use crate::utility::*;
 
@@ -34,7 +37,7 @@ impl PitchShift {
         for tap in 0..2 {
             let ph = (self.phase + phaseoff + tap as f32 * 0.5) % 1.0;
             let delay = ph * window + 8.0;
-            let gain = (ph * std::f32::consts::PI).sin();  // triangle-ish crossfade
+            let gain = (ph * core::f32::consts::PI).sin();  // triangle-ish crossfade
             let rd = (self.idx as f32 - delay).rem_euclid(self.buf.len() as f32);
             let i0 = rd as usize;
             let frac = rd - i0 as f32;

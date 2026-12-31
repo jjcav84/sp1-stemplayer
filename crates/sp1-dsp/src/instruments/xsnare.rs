@@ -1,5 +1,7 @@
 //! xsnare — sine body + bandpassed noise + metallic Ringz cluster, softclipped.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::{Bpf, Ringz};
 use crate::synth::osc::{softclip, Noise, SinOsc};

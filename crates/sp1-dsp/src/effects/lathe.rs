@@ -1,4 +1,6 @@
 //! Lathe: SVF resonant sweep.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::SR;
 use crate::utility::*;
 
@@ -17,12 +19,12 @@ impl Svf {
     pub fn tick(&mut self, x: f32) -> f32 {
         self.phase += self.lforate / self.sr;
         if self.phase > 1.0 { self.phase -= 1.0; }
-        let lfo = (self.phase * 2.0 * std::f32::consts::PI).sin() * 0.5 + 0.5;  // 0..1
+        let lfo = (self.phase * 2.0 * core::f32::consts::PI).sin() * 0.5 + 0.5;  // 0..1
         let cut = self.basecut * (1.0 + self.depth * (lfo * 2.0 - 1.0));
         // chamberlin svf is unstable at high normalized frequency — 0.99 was
         // within NaN reach under validator fuzzing. 0.45 keeps the whole
         // musical range (offline chain peaks at f≈0.137) while guaranteeing stability
-        let f = (2.0 * std::f32::consts::PI * cut.max(40.0).min(18000.0) / self.sr).min(0.45);
+        let f = (2.0 * core::f32::consts::PI * cut.max(40.0).min(18000.0) / self.sr).min(0.45);
         let q = 1.0 - self.res * 0.85;
         self.low += f * self.band;
         let high = x - self.low - q * self.band;

@@ -5,7 +5,9 @@
 //! IR3109 OTA cascade) puts NO saturation inside the feedback loop — the
 //! resonance stays clean and bright where a Moog ladder gets juicy.
 
-use std::f64::consts::PI as PI64;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use core::f64::consts::PI as PI64;
 use crate::synth::osc::Noise;
 
 /// System-100M 121-style VCF: four identical OTA one-poles in cascade inside

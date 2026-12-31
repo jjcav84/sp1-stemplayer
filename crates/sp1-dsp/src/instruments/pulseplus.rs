@@ -1,6 +1,8 @@
 //! pulseplus — Waldorf Pulse+ mono bass: 3-osc stack through an aggressive
 //! resonant ladder, tanh'd. The bass bus's voice.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::{EnvGen, XLine};
 use crate::synth::filter::MoogFf;
 use crate::synth::osc::{PulseBl, SawDpw};

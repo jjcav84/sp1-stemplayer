@@ -3,8 +3,10 @@
 //! are SC's; coefficients recompute per-sample instead of per-control-block
 //! (strictly smoother; SC block boundaries are unreachable anyway).
 
-use std::f32::consts::PI;
-use std::f64::consts::PI as PI64;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use core::f32::consts::PI;
+use core::f64::consts::PI as PI64;
 
 #[inline]
 fn zapgremlins(x: f64) -> f64 {
@@ -71,7 +73,7 @@ impl Hpf {
         let pfreq = self.freq as f64 * 2.0 * PI64 / self.sr as f64 * 0.5;
         let c = pfreq.tan();
         let c2 = c * c;
-        let sqrt2c = c * std::f64::consts::SQRT_2;
+        let sqrt2c = c * core::f64::consts::SQRT_2;
         self.a0 = 1.0 / (1.0 + sqrt2c + c2);
         self.b1 = 2.0 * (1.0 - c2) * self.a0;
         self.b2 = -(1.0 - sqrt2c + c2) * self.a0;

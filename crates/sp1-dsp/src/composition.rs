@@ -5,6 +5,9 @@
 //! h = (b*37+11)%16 and h2 = (b*53+7)%13.
 
 /// Sections of the 96-bar arrangement (sc ~sect).
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section { Intro, GrooveA, BreakA, GrooveB, BreakB, Peak, Repr, Outro }
 

@@ -8,6 +8,8 @@
 /// µ-law-ish companded quantization — the Linn's nonlinear 8-bit DAC.
 /// encode: sign(x) * log(1 + mu|x|) / log(1+mu), mu=255; quantize to 8 bits;
 /// decode back — asymmetric error concentration on hot signal = the crunch.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 #[inline]
 fn compand_quantize(x: f32) -> f32 {
     const MU: f32 = 255.0;
@@ -68,7 +70,7 @@ impl<'a> Linndrum<'a> {
             self.done = true;
         }
         let out = self.held * self.level;
-        let angle = (self.pan.clamp(-1.0, 1.0) * 0.5 + 0.5) * std::f32::consts::FRAC_PI_2;
+        let angle = (self.pan.clamp(-1.0, 1.0) * 0.5 + 0.5) * core::f32::consts::FRAC_PI_2;
         [out * angle.cos(), out * angle.sin()]
     }
 }

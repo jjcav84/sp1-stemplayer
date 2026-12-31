@@ -1,6 +1,9 @@
 //! juno — Juno-60: DCO pair + sub through a resonant lowpass, then THE chorus.
 //! Used on both the pads bus and the lead bus.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::synth::delay::DelayC;
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::Rlpf;
@@ -61,7 +64,7 @@ impl Juno {
             + self.sub.tick(self.freq * 0.5, 0.5) * 0.4;
         let fenv = self.fenv.tick();
         // filter lfo: sin at lforate ranged to 1 +- lfoamt
-        let lfov = (self.lfo_phase * 2.0 * std::f64::consts::PI).sin() as f32;
+        let lfov = (self.lfo_phase * 2.0 * core::f64::consts::PI).sin() as f32;
         self.lfo_phase += (self.lforate / self.sr) as f64;
         if self.lfo_phase >= 1.0 { self.lfo_phase -= 1.0; }
         let lfo_mul = 1.0 - self.lfoamt + (lfov * 0.5 + 0.5) * (2.0 * self.lfoamt);
@@ -72,8 +75,8 @@ impl Juno {
         // in the chorus. filter once, feed both delays.
         let sig = self.rlpf_l.tick(osc);
         // chorus delay times: 8..16 ms triangle-swept by sine at 0.5 Hz
-        let lf = (self.ch_lfo_phase_l * 2.0 * std::f64::consts::PI).sin() as f32;
-        let rf = (self.ch_lfo_phase_r * 2.0 * std::f64::consts::PI).sin() as f32;
+        let lf = (self.ch_lfo_phase_l * 2.0 * core::f64::consts::PI).sin() as f32;
+        let rf = (self.ch_lfo_phase_r * 2.0 * core::f64::consts::PI).sin() as f32;
         let adv = (0.5 / self.sr) as f64;
         self.ch_lfo_phase_l += adv;
         self.ch_lfo_phase_r += adv;

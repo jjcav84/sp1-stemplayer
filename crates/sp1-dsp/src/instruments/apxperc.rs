@@ -1,5 +1,7 @@
 //! apxperc — metallic ping texture: Ringz'd noise + enveloped sine at fq.
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::Ringz;
 use crate::synth::osc::{Noise, SinOsc};

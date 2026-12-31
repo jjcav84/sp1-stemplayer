@@ -7,7 +7,9 @@
 //! SSM2044 lowpass on the output stage. Omar-S runs whole mixes through this
 //! chain; that is what this models.
 
-use std::f64::consts::PI as PI64;
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use core::f64::consts::PI as PI64;
 
 /// The machine's internal sample rate.
 pub const SP_RATE: f64 = 26_040.0;
@@ -204,7 +206,7 @@ mod tests {
         let mut buf = vec![0.0f32; n];
         for (i, s) in buf.iter_mut().enumerate() {
             let t = i as f32 / sr;
-            let x = (2.0 * std::f32::consts::PI * 12_000.0 * t).sin() * 0.3;
+            let x = (2.0 * core::f32::consts::PI * 12_000.0 * t).sin() * 0.3;
             *s = sp.tick(x, 0.0)[0];
         }
         // goertzel at 14040 Hz

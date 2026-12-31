@@ -12,6 +12,9 @@
 //!     clk = HPF(noise, 3000) * perc(0.0005, 0.004) * click
 //!     sig = body*1.2 + tanh(knock*3)*1.15 + clk*0.5
 
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::Hpf;
 use crate::synth::osc::{Noise, SinOsc};

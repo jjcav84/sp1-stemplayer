@@ -1,4 +1,7 @@
 //! WAV io: f32 stereo reader and the SP-1 sector-aligned s16 writer.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
+use alloc::vec::Vec;
 use std::fs;
 use crate::SR;
 

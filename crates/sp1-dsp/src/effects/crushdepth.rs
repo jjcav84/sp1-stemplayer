@@ -1,4 +1,6 @@
 //! Crushdepth: brutal slow-release crush.
+#[allow(unused_imports)]
+use crate::math::{F32Ext, F64Ext};
 use crate::SR;
 use crate::utility::*;
 
