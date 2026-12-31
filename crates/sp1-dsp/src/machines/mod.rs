@@ -5,3 +5,4 @@ pub mod roland;
 pub mod moog;
 pub mod linndrum;
 pub mod tanzmaus;
+pub mod system700;
