@@ -29,4 +29,8 @@ fn render_full_length_bounded() {
         .map(|f| f[0].abs().max(f[1].abs())).fold(0.0f32, f32::max);
     eprintln!("full render peak: {}", peak);
     assert!(peak.is_finite() && peak > 0.01);
+    write_s16_wav("/tmp/rfull_drums.wav", &stems.drums);
+    write_s16_wav("/tmp/rfull_bass.wav", &stems.bass);
+    write_s16_wav("/tmp/rfull_pads.wav", &stems.pads);
+    write_s16_wav("/tmp/rfull_lead.wav", &stems.lead);
 }

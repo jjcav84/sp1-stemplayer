@@ -157,7 +157,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             let e = &basses[bi];
             if e.t >= t0 && e.t < t1 {
                 let mut v = PulsePlus::new(sr, midicps(e.midi), e.sustain, 0.35, 0.001, 0.05, e.slideup, 0.07);
-                v.level = e.amp * 0.2;
+                v.level = e.amp;
                 bass_voices.push(v);
             }
             bi += 1;
