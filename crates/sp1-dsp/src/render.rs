@@ -189,10 +189,10 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             if e.t >= t0 && e.t < t1 {
             if let Some(chord) = &e.midis {
                 for &m in chord {
-                    let mut v = Juno::new(sr, midicps(m) * DET8, 0.35, 0.75, 0.004, 0.15,
-                        0.003, 0.3, 1400.0, 3800.0, 0.4, 0.0, 0.1);
+                    let mut v = Juno::new(sr, midicps(m) * DET2, 0.35, 0.5, 0.004, 0.15,
+                        0.005, 0.3, 1400.0, 3800.0, 0.4, 0.0, 0.1);
                     v.level = 0.4 * 0.45;
-                    v.colorize((e.t * 2654435.761) as u32 ^ ((m as u32) << 8) ^ 0x5a5a5a5a);
+                    v.colorize_scaled((e.t * 2654435.761) as u32 ^ ((m as u32) << 8) ^ 0x5a5a5a5a, 0.35);
                     zap_voices.push(v);
                 }
             }

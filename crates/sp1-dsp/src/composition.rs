@@ -234,7 +234,7 @@ pub fn dispatch_drums(s: &DrumScore) -> Vec<DispatchedDrum> {
             buf: if e.amp > 0.5 { DrumBuf::Kick1 } else { DrumBuf::Kick2 },
             slice: 0,
             rate: if e.amp > 0.5 { 0.96 + ((i * 3) % 3) as f32 * 0.008 } else { 0.9 },
-            amp: e.amp * 1.7, decay: 0.45, pan: 0.0,
+            amp: e.amp * 1.7, decay: 0.65, pan: 0.0,
         });
     }
     for e in &s.snares {
@@ -427,6 +427,7 @@ pub fn bell_score() -> Vec<BellEvt> {
 pub fn midicps(m: f32) -> f32 { 440.0 * 2f32.powf((m - 69.0) / 12.0) }
 pub const DET25: f32 = 0.9856638;
 pub const DET8: f32 = 1.0046238;
+pub const DET2: f32 = 1.0011563; // +2 cents — hair of separation without the 32-cent pad/zap mismatch sourness
 pub const BELL_DET: f32 = 1.0040479; // 2^(7/1200)
 pub const TEMPO: f64 = 112.0;
 pub const BEAT_SECS: f64 = 60.0 / TEMPO;

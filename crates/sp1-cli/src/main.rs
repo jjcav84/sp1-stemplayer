@@ -141,7 +141,7 @@ fn main() {
             1 => { crushdepth(&mut seg, 1.5, 0.6); caliper(&mut seg); }       // drums: crushdepth + caliper tone
             2 => { lathe(&mut seg, 700.0, 0.55, 0.5, 0.09); }     // bass: resonant sweep
             3 => { shard(&mut seg, 12.0, 85.0, 0.3, 0.12); turbine(&mut seg, 0.07, 0.6, 0.45); }  // pads: crystals -> phase drift
-            4 => { gearshift(&mut seg, -7.0, 0.35); anvil(&mut seg, 0.3, 0.45); pendulum(&mut seg, 0.11, 0.8); }
+            4 => { gearshift(&mut seg, -7.0, 0.15); anvil(&mut seg, 0.3, 0.45); pendulum(&mut seg, 0.11, 0.8); }
             _ => {}
         }
 
