@@ -1,14 +1,18 @@
-// sp1fx — the fused performance node: swept lowpass + dub echo in ONE pass.
+// sp1fx — the fused performance node: swept lowpass + crusher + dub echo in
+// ONE pass.
 //
 // The stock chain (audiofilters.Filter -> sp1core.Echo -> out) traverses every
 // buffer once per node, each traversal carrying its own copy logic, buffer
-// juggling, and CPU overhead — output-side contention that starves the
-// streaming refill loop (measured on-device: fill ratio 1.25, audible
-// dropouts). The fused node walks each frame once: filter, crossfade, echo
-// write+read, crossfade — nothing else moves.
+// juggling, and CPU overhead. The fused node walks each frame once: filter,
+// crossfade, crush, crossfade, echo write+read, crossfade — nothing else
+// moves.
 //
-// Filter math is float (biquads want the dynamic range); echo math is
-// integer. Fixed format stereo 48k s16, same as sp1core.Echo.
+// The crusher is bit truncation plus fractional sample-and-hold decimation,
+// placed after the filter and before the echo write: the grit is in the
+// material, repeats included — the SP-1200 truth.
+//
+// Filter math is float (biquads want the dynamic range); echo and crush math
+// are integer. Fixed format stereo 48k s16.
 
 #include "py/runtime.h"
 #include "py/obj.h"
@@ -44,6 +48,18 @@ typedef struct {
     float frequency;
     float q;
     float filter_mix;
+
+    // crusher — bit reduction + sample-rate decimation. chain placement is
+    // after the filter, before the echo write: the grit is IN the material,
+    // repeats included — the SP-1200 truth. hold_l/hold_r are the
+    // sample-and-hold pair; crush_accum is the fractional decimation phase.
+    uint16_t crush_mask;
+    uint8_t crush_bits;
+    float crush_div;
+    float crush_accum;
+    float crush_mix;
+    int16_t hold_l;
+    int16_t hold_r;
 
     // echo
     uint32_t echo_len_frames;
@@ -161,9 +177,15 @@ static audioio_get_buffer_result_t sp1fx_get_buffer(mp_obj_t obj_in,
     }
     int32_t fb_q = (int32_t)(self->decay * 32768.0f);
     int32_t emix_q = (int32_t)(self->echo_mix * 32768.0f);
+    int32_t cmix_q = (int32_t)(self->crush_mix * 32768.0f);
     float fmix = self->filter_mix;
     float b0 = self->b0, b1 = self->b1, b2 = self->b2, a1 = self->a1, a2 = self->a2;
     float z1l = self->z1l, z2l = self->z2l, z1r = self->z1r, z2r = self->z2r;
+    uint16_t cmask = self->crush_mask;
+    float cdiv = self->crush_div;
+    float caccum = self->crush_accum;
+    int32_t hl = self->hold_l;
+    int32_t hr = self->hold_r;
     uint32_t wp = self->write_pos;
     uint32_t rp = wp + 1;
     if (rp >= len) {
@@ -197,6 +219,21 @@ static audioio_get_buffer_result_t sp1fx_get_buffer(mp_obj_t obj_in,
         } else if (dr < -32768) {
             dr = -32768;
         }
+
+        // ---- crush stage. fractional sample-and-hold: the accumulator
+        // walks at one tick per frame and refreshes the held pair each time
+        // it crosses the divisor, so div 1.843 yields the true 26.04 kHz
+        // SP-1200 rate at 48k. bit reduction is low-bit truncation in the
+        // two's complement domain — the classic cheap-crusher behavior, part
+        // of the sound. at bits 16 the mask is all ones, naturally bypassed.
+        caccum += 1.0f;
+        if (caccum >= cdiv) {
+            caccum -= cdiv;
+            hl = (int16_t)((uint16_t)dl & cmask);
+            hr = (int16_t)((uint16_t)dr & cmask);
+        }
+        dl += ((hl - dl) * cmix_q) >> 15;
+        dr += ((hr - dr) * cmix_q) >> 15;
 
         // ---- echo stage, integer
         int32_t el = line[rp * 2];
@@ -245,6 +282,9 @@ static audioio_get_buffer_result_t sp1fx_get_buffer(mp_obj_t obj_in,
     self->z2l = z2l;
     self->z1r = z1r;
     self->z2r = z2r;
+    self->crush_accum = caccum;
+    self->hold_l = (int16_t)hl;
+    self->hold_r = (int16_t)hr;
     self->write_pos = wp;
 
     *buffer = fx_dma_buf[self->last_buf_idx];
@@ -358,6 +398,50 @@ static mp_obj_t sp1fx_set_echo_mix(mp_obj_t self_in, mp_obj_t v) {
     return mp_const_none;
 }
 
+static mp_obj_t sp1fx_get_crush_bits(mp_obj_t self_in) {
+    sp1fx_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    return MP_OBJ_NEW_SMALL_INT(self->crush_bits);
+}
+static mp_obj_t sp1fx_set_crush_bits(mp_obj_t self_in, mp_obj_t v) {
+    sp1fx_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    mp_int_t b = mp_obj_get_int(v);
+    if (b < 2) {
+        b = 2;
+    }
+    if (b > 16) {
+        b = 16;
+    }
+    self->crush_bits = (uint8_t)b;
+    self->crush_mask = (uint16_t)(0xFFFFu << (16 - b));
+    return mp_const_none;
+}
+static mp_obj_t sp1fx_get_crush_div(mp_obj_t self_in) {
+    sp1fx_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    return mp_obj_new_float(self->crush_div);
+}
+static mp_obj_t sp1fx_set_crush_div(mp_obj_t self_in, mp_obj_t v) {
+    sp1fx_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    float d = mp_obj_get_float(v);
+    if (d < 1.0f) {
+        d = 1.0f;
+    }
+    if (d > 64.0f) {
+        d = 64.0f;
+    }
+    self->crush_div = d;
+    return mp_const_none;
+}
+static mp_obj_t sp1fx_get_crush_mix(mp_obj_t self_in) {
+    sp1fx_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    return mp_obj_new_float(self->crush_mix);
+}
+static mp_obj_t sp1fx_set_crush_mix(mp_obj_t self_in, mp_obj_t v) {
+    sp1fx_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    float m = mp_obj_get_float(v);
+    self->crush_mix = m < 0.0f ? 0.0f : (m > 1.0f ? 1.0f : m);
+    return mp_const_none;
+}
+
 MP_PROPERTY_GETSET_FN(sp1fx_playing_prop, sp1fx_get_playing, NULL);
 MP_PROPERTY_GETSET_FN(sp1fx_sample_rate_prop, sp1fx_get_sample_rate, NULL);
 MP_PROPERTY_GETSET_FN(sp1fx_bits_per_sample_prop, sp1fx_get_bits_per_sample, NULL);
@@ -368,16 +452,21 @@ MP_PROPERTY_GETSET_FN(sp1fx_filter_mix_prop, sp1fx_get_filter_mix, sp1fx_set_fil
 MP_PROPERTY_GETSET_FN(sp1fx_delay_ms_prop, sp1fx_get_delay_ms, sp1fx_set_delay_ms);
 MP_PROPERTY_GETSET_FN(sp1fx_decay_prop, sp1fx_get_decay, sp1fx_set_decay);
 MP_PROPERTY_GETSET_FN(sp1fx_echo_mix_prop, sp1fx_get_echo_mix, sp1fx_set_echo_mix);
+MP_PROPERTY_GETSET_FN(sp1fx_crush_bits_prop, sp1fx_get_crush_bits, sp1fx_set_crush_bits);
+MP_PROPERTY_GETSET_FN(sp1fx_crush_div_prop, sp1fx_get_crush_div, sp1fx_set_crush_div);
+MP_PROPERTY_GETSET_FN(sp1fx_crush_mix_prop, sp1fx_get_crush_mix, sp1fx_set_crush_mix);
 
 // --- constructor --------------------------------------------------------------
 
 static mp_obj_t sp1fx_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *all_args) {
-    enum { ARG_frequency, ARG_q, ARG_delay_ms, ARG_decay };
+    enum { ARG_frequency, ARG_q, ARG_delay_ms, ARG_decay, ARG_crush_bits, ARG_crush_div };
     static const mp_arg_t allowed_args[] = {
-        { MP_QSTR_frequency, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
-        { MP_QSTR_q,         MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
-        { MP_QSTR_delay_ms,  MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
-        { MP_QSTR_decay,     MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_frequency,  MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_q,          MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_delay_ms,   MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_decay,      MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_crush_bits, MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
+        { MP_QSTR_crush_div,  MP_ARG_OBJ, {.u_obj = MP_OBJ_NULL} },
     };
     mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
     mp_arg_parse_all_kw_array(n_args, n_kw, all_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
@@ -408,6 +497,27 @@ static mp_obj_t sp1fx_make_new(const mp_obj_type_t *type, size_t n_args, size_t 
     self->delay_ms = args[ARG_delay_ms].u_obj == MP_OBJ_NULL ? 402.0f : mp_obj_get_float(args[ARG_delay_ms].u_obj);
     self->decay = args[ARG_decay].u_obj == MP_OBJ_NULL ? 0.42f : mp_obj_get_float(args[ARG_decay].u_obj);
     self->echo_mix = 0.0f;
+
+    // crusher defaults — the SP-1200 truth: 12-bit truncation, 26.04 kHz
+    // decimation (48k / 1.843), but mix zero until punched.
+    mp_int_t cbits = args[ARG_crush_bits].u_obj == MP_OBJ_NULL ? 12 : mp_obj_get_int(args[ARG_crush_bits].u_obj);
+    if (cbits < 2) {
+        cbits = 2;
+    }
+    if (cbits > 16) {
+        cbits = 16;
+    }
+    self->crush_bits = (uint8_t)cbits;
+    self->crush_mask = (uint16_t)(0xFFFFu << (16 - cbits));
+    self->crush_div = args[ARG_crush_div].u_obj == MP_OBJ_NULL ? 1.843f : mp_obj_get_float(args[ARG_crush_div].u_obj);
+    if (self->crush_div < 1.0f) {
+        self->crush_div = 1.0f;
+    }
+    self->crush_accum = 64.0f;  // first frame refreshes the held pair
+    self->crush_mix = 0.0f;
+    self->hold_l = 0;
+    self->hold_r = 0;
+
     self->echo_len_frames = 0;
     sp1fx_echo_recalc(self);
     memset(fx_echo_arena, 0, self->echo_len_frames * 4);
@@ -428,6 +538,9 @@ static const mp_rom_map_elem_t sp1fx_locals_dict_table[] = {
     { MP_ROM_QSTR(MP_QSTR_delay_ms),      MP_ROM_PTR(&sp1fx_delay_ms_prop) },
     { MP_ROM_QSTR(MP_QSTR_decay),         MP_ROM_PTR(&sp1fx_decay_prop) },
     { MP_ROM_QSTR(MP_QSTR_echo_mix),      MP_ROM_PTR(&sp1fx_echo_mix_prop) },
+    { MP_ROM_QSTR(MP_QSTR_crush_bits),    MP_ROM_PTR(&sp1fx_crush_bits_prop) },
+    { MP_ROM_QSTR(MP_QSTR_crush_div),     MP_ROM_PTR(&sp1fx_crush_div_prop) },
+    { MP_ROM_QSTR(MP_QSTR_crush_mix),     MP_ROM_PTR(&sp1fx_crush_mix_prop) },
 };
 static MP_DEFINE_CONST_DICT(sp1fx_locals_dict, sp1fx_locals_dict_table);
 

@@ -10,6 +10,9 @@
 
 import time
 
+import supervisor
+import sys
+
 import synthio
 import audiofilters
 import audiodelays
@@ -38,6 +41,12 @@ ECHO_MIX = 0.45
 FILTER_Q = 1.1
 SWEEP_LO_HZ = 80.0
 SWEEP_HI_HZ = 14000.0
+
+# the crusher — the SP-1200 truth: 12-bit truncation, 26.04 kHz
+# decimation (48k / 1.843). joins the PLAY punch at CRUSH_MIX.
+CRUSH_BITS = 12
+CRUSH_DIV = 1.843
+CRUSH_MIX = 0.7
 
 # button feel — same discipline as Transport
 HOLD_DELAY = 0.45
@@ -84,12 +93,14 @@ class FXRack:
                     q=FILTER_Q,
                     delay_ms=native_ms,
                     decay=ECHO_DECAY,
+                    crush_bits=CRUSH_BITS,
+                    crush_div=CRUSH_DIV,
                 )
                 self.echo_ms = int(native_ms)
                 self.echo_native = True
             except (MemoryError, ValueError):
                 self.fused = None
-        if self.echo is None:
+        if self.echo is None and self.fused is None:
             for ms in (echo_ms,) if echo_ms else ECHO_LADDER_MS:
                 try:
                     self.echo = audiodelays.Echo(
@@ -133,9 +144,11 @@ class FXRack:
             if self.engaged:
                 self.fused.filter_mix = 1.0
                 self.fused.echo_mix = ECHO_MIX
+                self.fused.crush_mix = CRUSH_MIX
             else:
                 self.fused.filter_mix = 0.0
                 self.fused.echo_mix = 0.0
+                self.fused.crush_mix = 0.0
                 self.fused.frequency = SWEEP_HI_HZ
                 self.sweep = 1.0
             return
@@ -159,6 +172,102 @@ class FXRack:
             self.fused.frequency = hz
         else:
             self.biquad.frequency = hz
+
+
+# --- live serial tuning -------------------------------------------------------
+#
+# The REPL is busy while the player spins, so tuning by ear needs a side
+# channel: this polls USB serial once per chunk and applies one-line commands
+# straight into the native node's live properties. lines end with newline:
+#
+#   decay 0.55     echo feedback
+#   delay 402      echo time, ms
+#   emix 0.5       echo wet mix
+#   cmix 0.7       crusher wet mix
+#   bits 12        crusher bit depth
+#   div 1.843      crusher decimation divisor
+#   freq 800       filter cutoff hz
+#   q 1.1          filter resonance
+#   fmix 1.0       filter wet mix
+#   s              print every current value
+#
+# single letters work too (d/t/e/c/b/r/f/q). cost per chunk on the idle path
+# is one bytes_available check — microseconds.
+
+TUNE_PROPS = {
+    "d": "decay", "decay": "decay",
+    "t": "delay_ms", "delay": "delay_ms",
+    "e": "echo_mix", "emix": "echo_mix",
+    "c": "crush_mix", "cmix": "crush_mix",
+    "b": "crush_bits", "bits": "crush_bits",
+    "r": "crush_div", "div": "crush_div",
+    "f": "frequency", "freq": "frequency",
+    "q": "q",
+    "fmix": "filter_mix",
+}
+
+
+class SerialTuner:
+    """Per-chunk USB-serial command hook for live by-ear tuning."""
+
+    def __init__(self, rack):
+        self.rack = rack
+        self.buf = ""
+
+    def _node(self):
+        return self.rack.fused if self.rack is not None else None
+
+    def poll(self):
+        # drain everything pending — idle cost is the availability check,
+        # active input processes as fast as it arrives.
+        while supervisor.runtime.serial_bytes_available:
+            ch = sys.stdin.read(1)
+            if not ch:
+                break
+            if ch in ("\n", "\r"):
+                line = self.buf.strip()
+                self.buf = ""
+                if line:
+                    self._apply(line)
+            else:
+                self.buf += ch
+                if len(self.buf) > 40:
+                    self.buf = ""
+
+    def _apply(self, line):
+        node = self._node()
+        if node is None:
+            print("TUNE|no fused node")
+            return
+        parts = line.split()
+        if not parts:
+            return
+        key = parts[0].lower()
+        if key in ("s", "status"):
+            out = []
+            for prop in sorted(set(TUNE_PROPS.values())):
+                try:
+                    out.append("%s=%s" % (prop, getattr(node, prop)))
+                except AttributeError:
+                    pass
+            print("TUNE|" + " ".join(out))
+            return
+        prop = TUNE_PROPS.get(key)
+        if prop is None or len(parts) < 2:
+            print("TUNE|? " + line)
+            return
+        try:
+            val = float(parts[1])
+        except ValueError:
+            print("TUNE|bad value " + parts[1])
+            return
+        if prop in ("crush_bits",):
+            val = int(val)
+        try:
+            setattr(node, prop, val)
+            print("TUNE|ok %s %s" % (prop, getattr(node, prop)))
+        except (AttributeError, ValueError) as ex:
+            print("TUNE|fail %s" % (ex,))
 
 
 class PerformanceButtons:
@@ -211,8 +320,7 @@ class PerformanceButtons:
                 self._write_stem(i)
 
     def _write_stem(self, i):
-        """a kill writes both banks now — fader movement is not required."""
+        """a kill writes the level now — fader movement is not required.
+        routes through the mix backend: mixer voices or the native ring."""
         level = self.mix.levels[i] * self.rack.mutes[i]
-        n = self.mix._n
-        self.mix._voice[i].level = level
-        self.mix._voice[n + i].level = level
+        self.mix._write_level(i, level)
