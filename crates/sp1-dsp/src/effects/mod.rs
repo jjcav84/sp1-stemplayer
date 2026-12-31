@@ -12,3 +12,5 @@ pub mod pendulum;
 pub mod gearshift;
 pub mod caliper;
 pub mod shard;
+pub mod sp1200;
+pub mod transfer;

@@ -9,3 +9,5 @@ pub const SR: usize = 48000;
 pub mod wav;
 pub mod utility;
 pub mod effects;
+pub mod synth;
+pub mod instruments;
