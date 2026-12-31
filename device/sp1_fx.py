@@ -14,6 +14,13 @@ import synthio
 import audiofilters
 import audiodelays
 
+try:
+    import sp1core
+    HAVE_NATIVE = True
+except ImportError:
+    sp1core = None
+    HAVE_NATIVE = False
+
 import sp1_controls
 
 RATE = 48000
@@ -22,6 +29,9 @@ RATE = 48000
 # 192 bytes a millisecond. 268 ms is an 8th note at 112 bpm — 51 KB.
 # if the heap refuses, the ladder degrades rather than bricking playback.
 ECHO_LADDER_MS = (134, 100, 67)
+# on native-core firmware the echo lives in static memory: the dotted-8th at
+# 112bpm, the classic dub time, fits with room to spare.
+NATIVE_ECHO_MS = 402.0
 ECHO_DECAY = 0.42
 ECHO_MIX = 0.45
 
@@ -61,20 +71,34 @@ class FXRack:
         )
         self.echo = None
         self.echo_ms = 0
-        for ms in (echo_ms,) if echo_ms else ECHO_LADDER_MS:
+        self.echo_native = False
+        if HAVE_NATIVE:
             try:
-                self.echo = audiodelays.Echo(
-                    max_delay_ms=ms,
-                    delay_ms=float(ms),
+                native_ms = float(echo_ms) if echo_ms else NATIVE_ECHO_MS
+                self.echo = sp1core.Echo(
+                    delay_ms=native_ms,
                     decay=ECHO_DECAY,
                     mix=0.0,  # dry until punched
-                    sample_rate=RATE,
-                    channel_count=2,
                 )
-                self.echo_ms = ms
-                break
+                self.echo_ms = int(native_ms)
+                self.echo_native = True
             except (MemoryError, ValueError):
-                continue
+                self.echo = None
+        if self.echo is None:
+            for ms in (echo_ms,) if echo_ms else ECHO_LADDER_MS:
+                try:
+                    self.echo = audiodelays.Echo(
+                        max_delay_ms=ms,
+                        delay_ms=float(ms),
+                        decay=ECHO_DECAY,
+                        mix=0.0,  # dry until punched
+                        sample_rate=RATE,
+                        channel_count=2,
+                    )
+                    self.echo_ms = ms
+                    break
+                except (MemoryError, ValueError):
+                    continue
         self.engaged = False
         self.mutes = [1.0, 1.0, 1.0, 1.0]  # per-stem kill state, multiplicative
         self.sweep = 1.0  # last sweep fraction — open at the top
