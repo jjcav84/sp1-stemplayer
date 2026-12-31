@@ -69,21 +69,26 @@ class FXRack:
             sample_rate=RATE,
             channel_count=2,
         )
+        # NOTE: when the fused native node is present the stock filter never
+        # enters the chain — but construction is cheap and keeps the fallback
+        # wiring simple.
         self.echo = None
         self.echo_ms = 0
         self.echo_native = False
-        if HAVE_NATIVE:
+        self.fused = None
+        if HAVE_NATIVE and hasattr(sp1core, "FX"):
             try:
                 native_ms = float(echo_ms) if echo_ms else NATIVE_ECHO_MS
-                self.echo = sp1core.Echo(
+                self.fused = sp1core.FX(
+                    frequency=SWEEP_HI_HZ,
+                    q=FILTER_Q,
                     delay_ms=native_ms,
                     decay=ECHO_DECAY,
-                    mix=0.0,  # dry until punched
                 )
                 self.echo_ms = int(native_ms)
                 self.echo_native = True
             except (MemoryError, ValueError):
-                self.echo = None
+                self.fused = None
         if self.echo is None:
             for ms in (echo_ms,) if echo_ms else ECHO_LADDER_MS:
                 try:
@@ -102,7 +107,10 @@ class FXRack:
         self.engaged = False
         self.mutes = [1.0, 1.0, 1.0, 1.0]  # per-stem kill state, multiplicative
         self.sweep = 1.0  # last sweep fraction — open at the top
-        self._tail = self.echo if self.echo is not None else self.filter
+        if self.fused is not None:
+            self._tail = self.fused
+        else:
+            self._tail = self.echo if self.echo is not None else self.filter
 
     @property
     def tail(self):
@@ -111,6 +119,9 @@ class FXRack:
 
     def bind(self, mixer):
         """wire the mixer into the chain mouth. once, after construction."""
+        if self.fused is not None:
+            self.fused.play(mixer)
+            return
         self.filter.play(mixer)
         if self.echo is not None:
             self.echo.play(self.filter)
@@ -118,6 +129,16 @@ class FXRack:
     def punch(self, on):
         """engage/disengage — mix crosses, nothing re-wires."""
         self.engaged = bool(on)
+        if self.fused is not None:
+            if self.engaged:
+                self.fused.filter_mix = 1.0
+                self.fused.echo_mix = ECHO_MIX
+            else:
+                self.fused.filter_mix = 0.0
+                self.fused.echo_mix = 0.0
+                self.fused.frequency = SWEEP_HI_HZ
+                self.sweep = 1.0
+            return
         if self.engaged:
             self.filter.mix = 1.0
             if self.echo is not None:
@@ -131,9 +152,13 @@ class FXRack:
             self.sweep = 1.0
 
     def set_sweep(self, fraction):
-        """fader4 while engaged -> the biquad cutoff."""
+        """fader4 while engaged -> the filter cutoff."""
         self.sweep = fraction
-        self.biquad.frequency = sweep_hz(fraction)
+        hz = sweep_hz(fraction)
+        if self.fused is not None:
+            self.fused.frequency = hz
+        else:
+            self.biquad.frequency = hz
 
 
 class PerformanceButtons:
