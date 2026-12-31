@@ -9,6 +9,9 @@ use std::sync::Arc;
 pub struct MasteringPlugin {
     params: Arc<MasteringParams>,
     chain: Option<MasteringChain>,
+    // vt5 setters rebuild the passive network — zeroing band state. applying
+    // them every block clicks at block boundaries and breaks automation
+    applied_vt5: f32,
 }
 
 #[derive(Params)]
@@ -76,7 +79,7 @@ impl Default for MasteringParams {
 
 impl Default for MasteringPlugin {
     fn default() -> Self {
-        Self { params: Arc::new(MasteringParams::default()), chain: None }
+        Self { params: Arc::new(MasteringParams::default()), chain: None, applied_vt5: f32::NAN }
     }
 }
 
@@ -121,8 +124,11 @@ impl Plugin for MasteringPlugin {
         };
         // apply params — the console remembers where you left it
         let lb = self.params.low_boost.value();
-        chain.vt5.l.set_low_boost(1, lb);
-        chain.vt5.r.set_low_boost(1, lb);
+        if lb != self.applied_vt5 {
+            chain.vt5.l.set_low_boost(1, lb);
+            chain.vt5.r.set_low_boost(1, lb);
+            self.applied_vt5 = lb;
+        }
         chain.nvelope.l.attack = self.params.attack.value();
         chain.nvelope.r.attack = self.params.attack.value();
         chain.nvelope.l.sustain = self.params.sustain.value();
