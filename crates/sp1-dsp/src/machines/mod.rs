@@ -8,3 +8,5 @@ pub mod tanzmaus;
 pub mod system700;
 pub mod tb303;
 pub mod rev2;
+pub mod manley_slam;
+pub mod vt5;
