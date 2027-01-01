@@ -12,12 +12,21 @@ pub struct Comp {
 
 impl Comp {
     pub fn new(attack_ms: f32, release_ms: f32, thresh_db: f32, ratio: f32) -> Self {
+        Self::with_sr(SR as f32, attack_ms, release_ms, thresh_db, ratio)
+    }
+
+    pub fn with_sr(sr: f32, attack_ms: f32, release_ms: f32, thresh_db: f32, ratio: f32) -> Self {
         Comp {
-            attack: (-1.0f32 / (attack_ms * 0.001 * SR as f32)).exp(),
-            release: (-1.0f32 / (release_ms * 0.001 * SR as f32)).exp(),
+            attack: (-1.0f32 / (attack_ms * 0.001 * sr)).exp(),
+            release: (-1.0f32 / (release_ms * 0.001 * sr)).exp(),
             thresh_db, ratio, env: 0.0,
         }
     }
+    pub fn set_thresh_ratio(&mut self, thresh_db: f32, ratio: f32) {
+        self.thresh_db = thresh_db;
+        self.ratio = ratio;
+    }
+
     // stereo-linked: call once per frame with max(|l|,|r|), returns gain
     pub fn gain(&mut self, peak: f32) -> f32 {
         let coef = if peak > self.env { self.attack } else { self.release };
