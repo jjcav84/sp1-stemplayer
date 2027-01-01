@@ -159,6 +159,7 @@ impl Plugin for GaugePlugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         let (Some(cha), Some(chb), Some(nl), Some(nr)) =
             (self.ch_a.as_mut(), self.ch_b.as_mut(), self.niv_l.as_mut(), self.niv_r.as_mut())
         else {

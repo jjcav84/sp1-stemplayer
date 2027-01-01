@@ -178,6 +178,7 @@ impl Plugin for ForgePlugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         let (Some(fl), Some(fr)) = (self.fl.as_mut(), self.fr.as_mut()) else {
             return ProcessStatus::Normal;
         };

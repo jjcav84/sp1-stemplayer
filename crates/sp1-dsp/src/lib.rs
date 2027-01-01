@@ -10,6 +10,7 @@
 #[macro_use]
 extern crate alloc;
 
+pub mod ftz;
 pub mod math;
 
 pub const SR: usize = 48000;

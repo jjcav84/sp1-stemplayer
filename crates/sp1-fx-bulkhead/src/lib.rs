@@ -110,6 +110,7 @@ impl Plugin for BulkheadPlugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         let Some(gate) = self.gate.as_mut() else { return ProcessStatus::Normal; };
         let sr = self.sr.unwrap_or(48000.0);
         // envelope coefficients are per-construction; thresholds are live. recompute

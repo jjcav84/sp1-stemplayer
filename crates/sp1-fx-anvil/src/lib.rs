@@ -105,6 +105,7 @@ impl Plugin for AnvilPlugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         let Some(fx) = self.fx.as_mut() else {
             return ProcessStatus::Normal;
         };

@@ -133,6 +133,7 @@ impl Plugin for MicrometerPlugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         // crossover frequencies are structural — rebuild when they move.
         // constrained so low stays an octave+ below high, like real drivers
         let want_low = self.params.x_low.value().min(self.params.x_high.value() * 0.5);

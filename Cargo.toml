@@ -7,5 +7,5 @@ opt-level = 3
 lto = true
 
 [workspace.dependencies]
-nice-plug = { version = "0.4.2", features = ["assert_process_allocs"] }
+nice-plug = { version = "0.4.2", features = ["assert_process_allocs", "unsafe_flush_denormals"] }
 nice-plug-xtask = "0.1.1"
