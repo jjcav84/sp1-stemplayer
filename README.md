@@ -1,16 +1,56 @@
 # SP-1 Stem Player
 
 A four-stem synchronized streaming instrument — composition to mastering to
-hardware. Inspired by the Kanye West Stem Player and rebuilt as an open
-pipeline: the music is *composed* offline, mastered by a custom DSP chain,
-and performed live on the device's faders.
+hardware — and a **machine shop of audio plugins** built from the same DSP.
+Inspired by the Kanye West Stem Player and rebuilt as an open pipeline: the
+music is *composed* offline, mastered by a custom DSP chain, performed live
+on the device's faders — and every machine in the chain also ships as a
+CLAP/VST3 plugin for your DAW.
+
+## The Machine Shop (plugins — start here)
+
+**[Download v0.3.0](https://github.com/jjcav84/sp1-stemplayer/releases/latest)** —
+Linux x86_64, macOS universal, Windows x86_64. Each zip carries nineteen
+effects, every one in both **VST3** and **CLAP**. No toolchain needed —
+unzip, copy into your plug-in folders, rescan (`dist/INSTALL.txt` in the
+repo has per-platform instructions). Plugins are headless: your DAW renders
+the knobs in its own generic interface, and parameters automate like any
+other plugin.
+
+**The machine-shop rack** — color and movement:
+Crushdepth (slow-release crush compressor), Lathe (resonant SVF sweep),
+Turbine (6-stage phaser), Anvil (tempo-synced delay), Pendulum (auto-pan),
+Gearshift (pitch shifter), Caliper (tone EQ), Shard (granular reverse echo),
+Bulkhead (silence gate).
+
+**The mastering desk** — analog emulation:
+VT-5 (DW Fearn passive LC tube EQ), SLAM (Manley optical/FET limiter),
+Smithy (Neve channel), Forge (Distressor topology), Foundry (Shadow Hills),
+Gauge (elysia alpha), Nvelope (elysia transient shaper), EMT Plate,
+Micrometer (ATC monitoring discipline) — plus the **Mastering Chain**, the
+whole wired rack as one plugin.
+
+All nineteen pass the CLAP validator's conformance suite (44 tests each).
+
+### Building the plugins yourself
+
+```
+cargo build --release
+cargo xtask bundle -p sp1-fx-crushdepth -p sp1-fx-vt5 --release   # any subset
+# one command emits both target/bundled/*.clap and *.vst3 per crate
+```
+
+The crates are thin adapters over `sp1-dsp`, built on
+[nice-plug](https://codeberg.org/RustAudio/nice-plug): the DSP is
+framework-independent, so every fix lands in every format at once.
 
 ## Architecture
 
 ```
 composition/  SuperCollider — the score, sound design, and drum engine
 mastering/    Rust — the offline mastering chain (sp1post)
-device/       CircuitPython — the on-device four-stem streamer
+crates/       Rust — the DSP core, CLI, and plugin workspace
+device/       CircuitPython + native C — the on-device four-stem streamer
 ```
 
 ### Composition (SuperCollider)
@@ -44,8 +84,7 @@ rustc -O main.rs -o sp1post
 ./sp1post 206    # target length in seconds
 ```
 
-Per stem: EQ, machine-shop-rack coloring (Crushdepth/Lathe/Turbine/Anvil/
-Pendulum/Gearshift/Caliper/Shard — see `crates/sp1-dsp/src/effects/`), tape saturation with bias,
+Per stem: EQ, machine-shop-rack coloring, tape saturation with bias,
 then a gate that restores compositional silence the compressors filled in.
 Stems are summed through a mid/side stage (lows mono-ized below ~120 Hz,
 sides widened), vinyl-dust texture, and a lookahead brickwall limiter.
@@ -55,45 +94,46 @@ byte 512 so the device streams in its fast path.
 ### DSP crate workspace (crates/)
 
 `sp1-dsp` — framework-independent zero-dependency DSP core extracted from the
-mastering chain, with bit-exact parity tests. The machine-shop rack:
-Crushdepth (slow-release crush compressor), Lathe (resonant SVF sweep),
-Turbine (6-stage phaser), Anvil (tempo-synced delay), Pendulum (auto-pan),
-Gearshift (pitch shifter), Caliper (tone EQ), Shard (granular reverse echo),
-plus chain utilities: Boilerroom reverb, Oxide tape saturation, Dust vinyl
-texture, Bulkhead silence gate, Press lookahead limiter, Sluice sidechain,
-Span M/S width.
+mastering chain, with bit-exact parity tests. Everything the plugins and the
+offline chain share: the machine-shop rack, the mastering desk, plus chain
+utilities (Boilerroom reverb, Oxide tape saturation, Dust vinyl texture,
+Bulkhead silence gate, Press lookahead limiter, Sluice sidechain,
+Span M/S width).
 
-`sp1-cli` — the `sp1post` batch mastering binary, now a thin driver over sp1-dsp.
+`sp1-cli` — the `sp1post` batch mastering binary, a thin driver over sp1-dsp.
 
-`sp1-fx-*` — the machine-shop rack and the mastering desk as plugins.
-The rack: Crushdepth, Shard, Bulkhead, Lathe, Turbine, Anvil, Pendulum,
-Gearshift, Caliper. The desk (analog emulation): VT-5 (DW Fearn passive LC
-tube EQ), SLAM (Manley optical/FET limiter), Smithy (Neve channel), Forge
-(Distressor topology), Foundry (Shadow Hills), Gauge (elysia alpha),
-Nvelope (elysia transient shaper), EMT Plate, Micrometer (ATC monitoring
-discipline) — plus the Mastering Chain, the whole wired rack as one plugin.
-One cdylib each, built on nice-plug, exporting both CLAP and VST3; DSP lives
-in framework-independent `sp1-dsp` and the plugin crates are thin adapters.
-Headless — hosts render the parameter UI; parameters are smoothed
-per-sample and automation-safe. All nineteen pass the CLAP validator's
-conformance suite.
+`sp1-fx-*` — the nineteen plugins. One cdylib each, exporting both CLAP and
+VST3; parameters are smoothed per-sample and automation-safe.
 
-```
-cargo build --release
-cargo xtask bundle -p sp1-fx-crushdepth -p sp1-fx-shard -p sp1-fx-bulkhead \
-  -p sp1-fx-lathe -p sp1-fx-turbine -p sp1-fx-anvil \
-  -p sp1-fx-pendulum -p sp1-fx-gearshift -p sp1-fx-caliper --release
-# bundles land in target/bundled/*.clap and *.vst3
-```
+### Device (custom CircuitPython firmware on nRF52840)
 
-Prebuilt bundles (Linux/macOS/Windows, no toolchain needed) are on the
-[releases page](https://github.com/jjcav84/sp1-stemplayer/releases).
+The hardware is the community stem-player clone (nRF52840, eMMC storage,
+four track buttons, faders, LEDs). It runs a **custom CircuitPython
+firmware** — stock firmware can't stream four synchronized stems without
+dropouts, because Python in the audio path can't meet the I2S deadline.
 
-### Device (CircuitPython on ESP32-S3)
+`device/sp1core/` — the native streaming core, a C module compiled into the
+firmware:
 
-`device/sp1_wavplayer.py` — streams four synchronized mono-stem WAVs from
-eMMC/SD, mixing live under fader control. `device/player_main.py`,
-`sp1_controls.py`, `code.py` — hardware glue: faders, buttons, LEDs.
+- `sp1ring.c` — `sp1core.RingPlayer`: a 16 KiB ring per stem (×4 = 64 KiB
+  static, ~85 ms of slack). A pump task reads the stem files natively in
+  2 KiB slices from the Nordic port's background tick; the consumer
+  implements CircuitPython's audiosample protocol and **mixes all four stems
+  in C** with live level properties. Stems advance in lockstep — a starved
+  ring holds its last frame and counts the starvation rather than drifting
+  out of sync.
+- `sp1fx.c` — the fused performance-FX node (filter + echo in one native
+  pass) behind the device's live controls.
+
+Python's job shrinks to what it's good at: parse the WAV headers, hand the
+files to the ring player, then run controls — faders, buttons, LEDs, the
+performance surface (`device/player_main.py`, `sp1_controls.py`,
+`sp1_fx.py`, `code.py`) — with no audio deadlines at all.
+
+`device/flash_sp1.sh` — one-shot flash from the macOS side: bootloader
+trigger over the REPL, port discovery, firmware write. Firmware builds live
+in the `cp-sp1` CircuitPython tree (Nordic port) with `sp1core` linked in
+via `micropython.mk`.
 
 Prepared songs live in `songs/<name>/stem1..4.wav` on the data volume.
 
