@@ -9,6 +9,14 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 CPPORT=$(ls /dev/cu.usbmodem* 2>/dev/null | grep -v F63059 | head -1)
 if [ -z "$CPPORT" ]; then
+    # no application REPL — the device may already be sitting in the bootloader
+    BLPORT=$(ls /dev/cu.usbmodemF63059* 2>/dev/null | head -1)
+    if [ -n "$BLPORT" ]; then
+        echo "already in bootloader on $BLPORT — flashing directly"
+        rome flash "$FW" -p "$BLPORT"
+        echo "flash complete — device restarting"
+        exit 0
+    fi
     echo "no CircuitPython device found — is the SP-1 on USB?"
     exit 1
 fi
