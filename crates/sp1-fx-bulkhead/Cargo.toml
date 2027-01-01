@@ -1,6 +1,6 @@
 [package]
 name = "sp1-fx-bulkhead"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 description = "Bulkhead — the silence gate: hysteresis downward expander with ramped edges, from the SP-1 machine-shop rack"
 

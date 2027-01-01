@@ -1,6 +1,6 @@
 [package]
 name = "sp1-fx-foundry"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 description = "SP-1 Foundry — Shadow Hills mastering compressor: optical + discrete VCA + transformer matrix"
 

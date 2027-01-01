@@ -1,6 +1,6 @@
 [package]
 name = "sp1-fx-smithy"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 description = "SP-1 Smithy — Neve channel: transformer iron, inductor mid EQ, class-A gain"
 
