@@ -10,7 +10,8 @@ env:
     sp1-fx-crushdepth sp1-fx-shard sp1-fx-bulkhead sp1-fx-lathe sp1-fx-turbine
     sp1-fx-anvil sp1-fx-pendulum sp1-fx-gearshift sp1-fx-caliper sp1-fx-mastering
     sp1-fx-slam sp1-fx-vt5 sp1-fx-nvelope sp1-fx-emtplate sp1-fx-forge sp1-fx-gauge
-    sp1-fx-foundry sp1-fx-smithy sp1-fx-micrometer
+    sp1-fx-foundry sp1-fx-smithy sp1-fx-micrometer sp1-fx-chorus
+    sp1-fx-harmonizer sp1-fx-spaces sp1-fx-sp1200 sp1-fx-transfer
 
 jobs:
   linux:

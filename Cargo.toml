@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/sp1-dsp", "crates/sp1-cli", "crates/sp1-fx-crushdepth", "crates/sp1-fx-shard", "crates/sp1-fx-bulkhead", "crates/sp1-fx-lathe", "crates/sp1-fx-turbine", "crates/sp1-fx-anvil", "crates/sp1-fx-pendulum", "crates/sp1-fx-gearshift", "crates/sp1-fx-caliper", "crates/sp1-fx-mastering", "crates/sp1-fx-slam", "crates/sp1-fx-vt5", "crates/sp1-fx-nvelope", "crates/sp1-fx-emtplate", "crates/sp1-fx-forge", "crates/sp1-fx-gauge", "crates/sp1-fx-foundry", "crates/sp1-fx-smithy", "crates/sp1-fx-micrometer", "xtask"]
+members = ["crates/sp1-dsp", "crates/sp1-cli", "crates/sp1-fx-crushdepth", "crates/sp1-fx-shard", "crates/sp1-fx-bulkhead", "crates/sp1-fx-lathe", "crates/sp1-fx-turbine", "crates/sp1-fx-anvil", "crates/sp1-fx-pendulum", "crates/sp1-fx-gearshift", "crates/sp1-fx-caliper", "crates/sp1-fx-mastering", "crates/sp1-fx-slam", "crates/sp1-fx-vt5", "crates/sp1-fx-nvelope", "crates/sp1-fx-emtplate", "crates/sp1-fx-forge", "crates/sp1-fx-gauge", "crates/sp1-fx-foundry", "crates/sp1-fx-smithy", "crates/sp1-fx-micrometer", "crates/sp1-fx-chorus", "crates/sp1-fx-harmonizer", "crates/sp1-fx-spaces", "crates/sp1-fx-sp1200", "crates/sp1-fx-transfer", "xtask"]
 resolver = "2"
 
 [profile.release]
