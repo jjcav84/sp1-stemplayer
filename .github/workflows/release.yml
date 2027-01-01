@@ -14,7 +14,9 @@ env:
     sp1-fx-harmonizer sp1-fx-spaces sp1-fx-sp1200 sp1-fx-transfer sp1-fx-oxide
     sp1-fx-dust sp1-fx-press sp1-fx-boilerroom sp1-fx-comp sp1-fx-cutter sp1-fx-ds404
     sp1-fx-nseq2 sp1-voice-tb303 sp1-voice-rev2 sp1-voice-tanzmaus sp1-voice-roland
-    sp1-voice-moog sp1-voice-system700
+    sp1-voice-moog sp1-voice-system700 sp1-voice-apxperc sp1-voice-bell
+    sp1-voice-mbase sp1-voice-xbasekick sp1-voice-xhat sp1-voice-xsnare sp1-voice-juno
+    sp1-voice-jupiter sp1-voice-pulseplus sp1-voice-matriarch
 
 jobs:
   linux:

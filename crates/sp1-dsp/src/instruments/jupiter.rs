@@ -21,6 +21,7 @@ pub struct Jupiter {
     lpf_l: Rlpf, lpf_r: Rlpf,
     noise: Noise,
     freq: f32, spread: f32, cutoff: f32, res: f32, fenvamt: f32, width: f32,
+    sr: f32,
     pub done: bool,
 }
 
@@ -41,6 +42,7 @@ impl Jupiter {
             lpf_r: Rlpf::new(sr, cutoff, res),
             noise: Noise::new(0xbeef),
             freq, spread, cutoff, res, fenvamt, width,
+            sr,
             done: false,
         }
     }
@@ -62,7 +64,7 @@ impl Jupiter {
         orr += self.sub_r.tick(f * 0.5, 0.5) * 0.35;
         // Roland filter env: fast-open then settle — the JP "bloom"
         let fenv = self.fenv.tick();
-        let fc = (self.cutoff + fenv * self.fenvamt).clamp(80.0, 14_000.0);
+        let fc = (self.cutoff + fenv * self.fenvamt).clamp(80.0, 14_000.0_f32.min(self.sr * 0.45));
         self.lpf_l.set(fc, self.res);
         self.lpf_r.set(fc, self.res);
         let l = self.lpf_l.tick(ol);
