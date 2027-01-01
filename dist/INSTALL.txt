@@ -1,0 +1,97 @@
+SP-1 MACHINE SHOP v0.3.0 — plugin installation
+==============================================
+
+Nineteen effects, each in both VST3 and CLAP format.
+
+THE MACHINE-SHOP RACK (color and movement):
+Crushdepth, Shard, Bulkhead, Lathe, Turbine, Anvil, Pendulum, Gearshift, Caliper
+
+THE MASTERING DESK (analog emulation, new in v0.3.0):
+VT-5, SLAM, Smithy, Forge, Foundry, Gauge, Nvelope, EMT Plate, Micrometer,
+and the Mastering Chain — the whole wired rack as one plugin.
+
+Headless plugins: your DAW renders the knobs in its own generic interface.
+Parameters automate like any other plugin.
+
+------------------------------------------------------------
+macOS (VST3 — works in Reason 12.5+, Ableton, Bitwig, Reaper, ...)
+------------------------------------------------------------
+
+1. Open Terminal (Cmd+Space, type "terminal", Enter).
+
+2. Copy-paste this whole line — it creates the folder and opens it in Finder:
+
+   mkdir -p ~/Library/Audio/Plug-Ins/VST3 && open ~/Library/Audio/Plug-Ins/VST3
+
+3. Drag the sp1-fx-*.vst3 files into the Finder window that just opened.
+
+4. Back in Terminal, copy-paste (this clears macOS quarantine — do NOT retype
+   it by hand, the exact path matters):
+
+   cd ~/Library/Audio/Plug-Ins/VST3 && xattr -dr com.apple.quarantine sp1-fx-*.vst3; echo done
+
+5. Fully quit your DAW (Cmd+Q — closing the window is not enough) and relaunch.
+   DAWs scan plugins only at launch.
+
+6. The effects appear under manufacturer "sp1" — in Reason: Device Palette >
+   Effects, or just type the effect name (e.g. "crush") in the browser search.
+
+Notes:
+- ~/Library is your USER Library (hidden by default — that's why the commands
+  above exist). /Library without the ~ is the system folder; either works,
+  but the user folder never needs sudo or passwords.
+- CLAP versions, for DAWs that speak CLAP (Bitwig, Reaper): same steps with
+  CLAP instead of VST3 in the paths.
+
+------------------------------------------------------------
+Windows (VST3)
+------------------------------------------------------------
+
+1. Copy the sp1-fx-*.vst3 files into:
+
+   C:\Program Files\Common Files\VST3\
+
+   (create the folder if it doesn't exist; you may need administrator rights)
+
+2. Rescan plugins in your DAW or restart it. Effects appear under vendor "sp1".
+
+------------------------------------------------------------
+Linux
+------------------------------------------------------------
+
+VST3: copy the sp1-fx-*.vst3 bundles into ~/.vst3/
+CLAP: copy the sp1-fx-*.clap files into ~/.clap/
+Then rescan or restart your DAW.
+
+------------------------------------------------------------
+What each one does — the machine-shop rack
+------------------------------------------------------------
+
+Crushdepth  slow-release crush compressor    Crush / Mix / Output
+Shard       granular reverse echo            Pitch / Feedback / Grain / Mix
+Bulkhead    silence-restoration gate         Open / Close / Release
+Lathe       resonant filter sweep            Cutoff / Resonance / Depth / Rate
+Turbine     six-stage phaser                 Rate / Depth / Mix
+Anvil       tempo-synced feedback delay      Tempo / Feedback / Mix
+Pendulum    auto-panner                      Rate / Depth
+Gearshift   pitch shifter                    Pitch / Mix
+Caliper     presence+air tone EQ             Presence / Air
+
+------------------------------------------------------------
+What each one does — the mastering desk
+------------------------------------------------------------
+
+VT-5        DW Fearn VT-5 passive LC tube mastering EQ — stepped inductor bands
+SLAM        Manley SLAM! — optical glue into FET brickwall limiter
+Smithy      the Neve channel — transformer saturation into inductor EQ
+Forge       Distressor-topology compressor — fast VCA, harmonic drive
+Foundry     Shadow Hills mastering compressor — optical into discrete VCA
+Gauge       elysia alpha — feedback/feedforward mastering compression
+Nvelope     elysia nvelope transient shaper — differential envelope, no threshold
+EMT Plate   EMT 140/250 plate reverb — born diffuse, remote damper decay
+Micrometer  ATC monitoring discipline — crossover-corrected honesty
+Mastering   the whole wired rack as one plugin — the compositional chain
+
+All also have an Output gain control. First move: Crushdepth on a drum bus,
+Crush up, Mix around half. Then the Mastering Chain on the mix bus with
+everything at noon — that is the sound the whole project exists to recreate.

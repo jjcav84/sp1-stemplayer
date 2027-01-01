@@ -65,12 +65,18 @@ Span M/S width.
 
 `sp1-cli` — the `sp1post` batch mastering binary, now a thin driver over sp1-dsp.
 
-`sp1-fx-*` — the full machine-shop rack as plugins: Crushdepth, Shard,
-Bulkhead, Lathe, Turbine, Anvil, Pendulum, Gearshift, Caliper. One cdylib
-each, built on nice-plug, exporting both CLAP and VST3; DSP lives in
-framework-independent `sp1-dsp` and the plugin crates are thin adapters.
+`sp1-fx-*` — the machine-shop rack and the mastering desk as plugins.
+The rack: Crushdepth, Shard, Bulkhead, Lathe, Turbine, Anvil, Pendulum,
+Gearshift, Caliper. The desk (analog emulation): VT-5 (DW Fearn passive LC
+tube EQ), SLAM (Manley optical/FET limiter), Smithy (Neve channel), Forge
+(Distressor topology), Foundry (Shadow Hills), Gauge (elysia alpha),
+Nvelope (elysia transient shaper), EMT Plate, Micrometer (ATC monitoring
+discipline) — plus the Mastering Chain, the whole wired rack as one plugin.
+One cdylib each, built on nice-plug, exporting both CLAP and VST3; DSP lives
+in framework-independent `sp1-dsp` and the plugin crates are thin adapters.
 Headless — hosts render the parameter UI; parameters are smoothed
-per-sample and automation-safe.
+per-sample and automation-safe. All nineteen pass the CLAP validator's
+conformance suite.
 
 ```
 cargo build --release
