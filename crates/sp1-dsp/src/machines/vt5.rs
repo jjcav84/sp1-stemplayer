@@ -35,6 +35,7 @@ impl LcBand {
     /// peaking section with LC character: slight resonance overshoot even at
     /// broad Q — the inductor signature
     pub fn peaking(freq: f32, q: f32, gain_db: f32, sr: f32) -> Self {
+        let freq = freq.min(sr * 0.45); // below Nyquist — see module note
         let a = 10f32.powf(gain_db / 40.0);
         let w = 2.0 * PI * freq / sr;
         let alpha = w.sin() / (2.0 * q);
@@ -50,6 +51,7 @@ impl LcBand {
         }
     }
     pub fn lowshelf(freq: f32, gain_db: f32, sr: f32) -> Self {
+        let freq = freq.min(sr * 0.45); // below Nyquist — see module note
         let a = 10f32.powf(gain_db / 40.0);
         let w = 2.0 * PI * freq / sr;
         let cw = w.cos();
@@ -67,6 +69,7 @@ impl LcBand {
         }
     }
     pub fn highshelf(freq: f32, gain_db: f32, sr: f32) -> Self {
+        let freq = freq.min(sr * 0.45); // below Nyquist — see module note
         let a = 10f32.powf(gain_db / 40.0);
         let w = 2.0 * PI * freq / sr;
         let cw = w.cos();
