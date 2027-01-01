@@ -52,3 +52,39 @@ Real CI is the owner's `repo-ci-runner` poller on the mini (192.168.1.104,
 - parity goldens (test/parity/) predate VT5/SLAM joining the chain — stem 4
   differs wholesale, intentional machine evolution. Regeneration is an owner
   decision.
+
+
+## Plugin authoring lessons (hard-won, v0.4.0 program)
+
+- EVERY output sample must be written even when the voice is silent —
+  hosts fail "left unwritten" otherwise. No early-return skip paths.
+- Nyquist discipline: any Hz parameter or internal fixed filter frequency
+  must clamp to sr*0.45 — the validator sweeps rates down to 1kHz. All
+  clamps are inert at 48k (chain max is 7kHz) so the golden cannot move.
+- Frequency/time params: FloatRange::skew_factor(-2.0). gain_skew_factor
+  is for GAIN params only — misusing it yields NaN normalization.
+- Constructor-baked coefficients (ADSRs, LC bands): either rebuild on
+  tracked-change, or construct fresh at note-on (envelope times are
+  note-scoped — panel moves never zipper a sounding note).
+- Instruments: MIDI_INPUT = MidiConfig::Basic, events via
+  context.next_event() with buffer-splitting at event.timing(). Monosynths:
+  last-note-priority held-stack. Drum/percussion voices: construction IS
+  the trigger, slot-pool polyphony, velocity scales amp.
+- Score-paradigm voices (linen envelopes, no gate): Note Length is a
+  panel param — the honest MIDI mapping.
+
+## Machines (ssh topology)
+
+- MacBook user is `jacobcavazos` — `ssh jacobcavazos@macbook-pro`
+  (the ssh-config `User orkidlabs` line does NOT apply there; auth fails
+  with the wrong user). arm64, both apple-darwin rust targets installed.
+- macOS universal plugins: `cargo xtask bundle-universal -p ... --release`
+  on the MacBook (nice-plug xtask built-in; macOS only).
+- The mini's repo-ci units are SYSTEMD SYSTEM units
+  (/etc/systemd/system/repo-ci.timer) — `systemctl --user` finds nothing.
+- The mini gates orkid+sp1 SERIALLY — a busy orkid gate delays sp1.
+- rsync mirrors (mini+macbook) are not git checkouts — sync crates/,
+  xtask/, Cargo.toml, Cargo.lock explicitly.
+- NEVER use relative paths in exec chains — the shell cwd drifts to
+  ~/workspace/chat_service between calls. Absolute paths or leading
+  `cd /home/orkidlabs/sp1-stemplayer &&` always.
