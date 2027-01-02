@@ -75,21 +75,32 @@ ship with SuperDirt.
 `composition/render_all.sh` — renders each section to float32 stems
 (four parallel buses: drums / bass / pads / stabs).
 
-### Mastering (Rust — `mastering/main.rs`)
+### Mastering (Rust — `sp1post`, the chain as an instrument)
 
-Single-file zero-dependency mastering chain. Compile with rustc:
+The mastering chain is config-driven: a track TOML names stems, roles, and
+routing, and the doctrine lives in the roles, not in hardcoded positions.
+Design: `docs/mastering-chain-instrument.md`.
 
 ```
-rustc -O main.rs -o sp1post
-./sp1post 206    # target length in seconds
+cargo run --release -p sp1-cli -- configs/lonely.toml
 ```
 
-Per stem: EQ, machine-shop-rack coloring, tape saturation with bias,
-then a gate that restores compositional silence the compressors filled in.
-Stems are summed through a mid/side stage (lows mono-ized below ~120 Hz,
-sides widened), vinyl-dust texture, and a lookahead brickwall limiter.
-Output: four sector-aligned WAVs — the PCM payload starts exactly at
-byte 512 so the device streams in its fast path.
+Per stem (resolved from its role — drums/bass/pads/stabs — with every leaf
+overridable): EQ territory, machine-shop-rack coloring, tape saturation with
+bias, then a gate that restores compositional silence the compressors filled
+in. The reverb matrix routes by name — plate for density, spaces for tails,
+the glue send every stem feeds for the shared-space ensemble illusion.
+Stems sum through a mid/side stage (lows mono-ized below ~120 Hz), vinyl-dust
+texture, and a lookahead brickwall limiter, with the session-ear lessons
+encoded as defaults: compressor warm-up pre-roll, print-head padding, and a
+post-limiter fade-in. Output: sector-aligned WAVs — the PCM payload starts
+exactly at byte 512 so the device streams in its fast path.
+
+`mastering/main.rs` is the original single-file chain, kept as historical
+reference. `configs/` carries the track configs — lonely.toml is both the
+production config and the regression proof: stems bit-identical to the
+legacy chain, mixdown within the ulp-level noise floor documented in
+parity-check.sh.
 
 ### DSP crate workspace (crates/)
 
@@ -100,7 +111,7 @@ utilities (Boilerroom reverb, Oxide tape saturation, Dust vinyl texture,
 Bulkhead silence gate, Press lookahead limiter, Sluice sidechain,
 Span M/S width).
 
-`sp1-cli` — the `sp1post` batch mastering binary, a thin driver over sp1-dsp.
+`sp1-cli` — the `sp1post` mastering instrument: TOML-driven stem post-production over sp1-dsp.
 
 `sp1-fx-*` — the nineteen plugins. One cdylib each, exporting both CLAP and
 VST3; parameters are smoothed per-sample and automation-safe.

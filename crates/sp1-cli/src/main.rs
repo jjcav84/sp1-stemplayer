@@ -1,5 +1,12 @@
-// sp1post — stem post-production CLI. Orchestration identical to the original
-// single-file chain; all DSP now lives in sp1-dsp.
+// sp1post — the mastering chain as an instrument. stem post-production driven
+// by a track TOML: roles carry the doctrine, the reverb matrix routes by name,
+// every leaf overridable. design: docs/mastering-chain-instrument.md.
+//
+// the detroit doctrine reproduces the legacy positional chain exactly —
+// same stages, same order, same numbers — so existing prints regenerate.
+mod config;
+
+use config::{MachineStep, ReverbMachine, Track};
 use sp1_dsp::SR;
 use sp1_dsp::wav::{read_f32_wav, write_s16_wav};
 use sp1_dsp::utility::*;
@@ -17,57 +24,100 @@ use sp1_dsp::effects::pendulum::pendulum;
 use sp1_dsp::effects::gearshift::gearshift;
 use sp1_dsp::effects::caliper::caliper;
 use sp1_dsp::effects::shard::shard;
-use sp1_dsp::effects::comp::compress_chain as cc;
+use sp1_dsp::effects::spaces::Space;
+use sp1_dsp::machines::emtplate::EmtPlate;
+use sp1_dsp::machines::system700::Spring711;
 use sp1_dsp::utility::Biquad;
 
+fn usage() -> ! {
+    eprintln!("usage: sp1post <track.toml>");
+    eprintln!("  the config names stems, roles, and routing — see docs/mastering-chain-instrument.md");
+    std::process::exit(2);
+}
+
 fn main() {
-    let secs: f32 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(17.142857);
-    let target = (secs * SR as f32) as usize;
-    // onset trim only applies to single-file (non-chunked) input; chunked mode
-    // onsets per section below. provably output-identical: `start` is unread
-    // when chunked, so skip the read rather than requiring files that go unused.
-    let chunked_input = std::path::Path::new("/tmp/sp1stem1_0.wav").exists();
-    let start = if chunked_input {
-        0
-    } else {
-        // key off the EARLIEST content across all stems, not the drum stem alone —
-        // texture-first arrangements open with pads long before the first drum,
-        // and a drums-only trim ate the opening off every stem (the silent-v8 bug)
-        let mut onset = usize::MAX;
-        for i in 1..=4usize {
-            let stem = read_f32_wav(&format!("/tmp/sp1stem{}.wav", i));
-            let o = stem.iter().position(|f| f[0].abs() > 0.01 || f[1].abs() > 0.01).unwrap_or(usize::MAX);
-            onset = onset.min(o);
+    let path = std::env::args().nth(1).unwrap_or_else(|| usage());
+    let track = config::load(&path).unwrap_or_else(|e| { eprintln!("{}", e); std::process::exit(1) });
+    if track.stems.is_empty() {
+        eprintln!("no [[stem]] blocks in {} — the chain masters stems, not silence", path);
+        std::process::exit(1);
+    }
+    run(&track);
+}
+
+/// a reverb bus instance, dual-mono where the machine is mono — the L/R
+/// spread trick boilerroom tunes into its channels
+enum ReverbBus {
+    Plate(EmtPlate),
+    Spaces(Space, Space),
+    Spring(Spring711, Spring711),
+}
+
+impl ReverbBus {
+    fn tick(&mut self, x: f32) -> (f32, f32) {
+        match self {
+            ReverbBus::Plate(p) => p.tick(x),
+            ReverbBus::Spaces(l, r) => (l.tick(x), r.tick(x)),
+            ReverbBus::Spring(l, r) => (l.tick(x), r.tick(x)),
         }
-        if onset == usize::MAX { onset = 0; }
-        eprintln!("unified onset {:.4}s", onset as f32 / SR as f32);
-        // trim only when there's real leading silence to remove — a slow swell
-        // crosses the detection threshold late, and subtracting padding from
-        // THAT would eat the entrance itself
-        if onset < SR {
-            0
-        } else {
-            onset.saturating_sub((0.3 * SR as f32) as usize)
+    }
+}
+
+fn apply_machines(seg: &mut [[f32; 2]], machines: &[MachineStep]) {
+    for m in machines.iter() {
+        match *m {
+            MachineStep::Crushdepth { crush, mix } => crushdepth(seg, crush, mix),
+            MachineStep::Caliper {} => caliper(seg),
+            MachineStep::Lathe { basecut, res, depth, lfohz } => lathe(seg, basecut, res, depth, lfohz),
+            MachineStep::Shard { semitones, grain_ms, feedback, mix } => shard(seg, semitones, grain_ms, feedback, mix),
+            MachineStep::Turbine { rate, depth, mix } => turbine(seg, rate, depth, mix),
+            MachineStep::Gearshift { semitones, mix } => gearshift(seg, semitones, mix),
+            MachineStep::Anvil { mix, feedback } => anvil(seg, mix, feedback),
+            MachineStep::Pendulum { rate, depth } => pendulum(seg, rate, depth),
         }
+    }
+}
+
+fn run(track: &Track) {
+    let stems: Vec<config::ResolvedStem> = match track.stems.iter().map(|s| s.resolve()).collect::<Result<Vec<_>, _>>() {
+        Ok(v) => v,
+        Err(e) => { eprintln!("{}", e); std::process::exit(1); }
     };
 
-    // per-chunk onset offsets from stem1 (the kick hits every section downbeat)
-    // frame-exact section lengths at 112bpm: cumulative rounding of bar boundaries
-    // bar = 4 beats * 60/112 s * 48000 = 102857.142857 frames — non-integer, so round cumulative positions
-    let secbars = [8usize, 16, 8, 16, 8, 16, 8, 16];
-    let frames_per_bar = 4.0 * 60.0 / 112.0 * SR as f32;
+    // processing order: the key stem first, everything else in config order.
+    // per-stem processing is independent until mixdown and summation is
+    // order-free, so this changes nothing sonically — it only guarantees the
+    // sidechain key exists before any ducking stem needs it, regardless of
+    // how the config orders its [[stem]] blocks.
+    let mut order: Vec<usize> = (0..stems.len()).collect();
+    if let Some(ki) = stems.iter().position(|s| s.name == track.sidechain.key_stem) {
+        order.retain(|&i| i != ki);
+        order.insert(0, ki);
+    } else if stems.iter().any(|s| s.duck_depth > 0.0) {
+        eprintln!("sidechain key stem '{}' not among the stems — nothing will duck",
+            track.sidechain.key_stem);
+    }
+
+    // ---- chunked input detection: sibling files named {base}_{ci}.wav ----
+    let first_base = stems[0].file.trim_end_matches(".wav");
+    let chunked = std::path::Path::new(&format!("{}_0.wav", first_base)).exists();
+    let sections = track.sections.clone().unwrap_or_default();
+    let frames_per_bar = 4.0 * 60.0 / sections.tempo * SR as f32;
     let mut cum = 0.0f64;
     let mut seclens: Vec<usize> = Vec::new();
-    for &nb in secbars.iter() {
+    for &nb in sections.bars.iter() {
         let prev = cum;
         cum += nb as f64 * frames_per_bar as f64;
         seclens.push((cum.round() - prev.round()) as usize);
     }
-    let chunked = std::path::Path::new("/tmp/sp1stem1_0.wav").exists();
-    let mut chunk_offsets: Vec<usize> = vec![0; 8];
+
+    // per-chunk onset offsets from the FIRST stem — the legacy assumption:
+    // its hits land on section downbeats
+    let nsec = sections.bars.len();
+    let mut chunk_offsets: Vec<usize> = vec![0; nsec];
     if chunked {
-        for ci in 0..8 {
-            let p = format!("/tmp/sp1stem1_{}.wav", ci);
+        for ci in 0..nsec {
+            let p = format!("{}_{}.wav", first_base, ci);
             if std::path::Path::new(&p).exists() {
                 let ch = read_f32_wav(&p);
                 chunk_offsets[ci] = ch.iter().position(|f| f[0].abs() > 0.01 || f[1].abs() > 0.01)
@@ -77,18 +127,41 @@ fn main() {
         }
     }
 
-    // per-stem wet amounts: drums dry, bass dry, pads drenched, lead moderate
-    let wets = [0.0f32, 0.0, 0.17, 0.08];
-    let mut segs: Vec<Vec<[f32; 2]>> = Vec::new();
-    let mut drum_env: Vec<f32> = Vec::new();
-    for i in 1..=4usize {
-        // chunked render support: concatenate section chunks when present
-        let chunk0 = format!("/tmp/sp1stem{}_0.wav", i);
-        let d = if std::path::Path::new(&chunk0).exists() {
+    // ---- unified onset trim: earliest content across ALL stems, and only ----
+    // when real leading silence exists — texture-first arrangements break
+    // drums-keyed trimming (the silent-v8 bug), and slow swells cross the
+    // threshold late so subtracting padding would eat the entrance itself
+    let start = if chunked {
+        0
+    } else {
+        let mut onset = usize::MAX;
+        for s in stems.iter() {
+            let stem = read_f32_wav(&s.file);
+            let o = stem.iter().position(|f| f[0].abs() > 0.01 || f[1].abs() > 0.01).unwrap_or(usize::MAX);
+            onset = onset.min(o);
+        }
+        if onset == usize::MAX { onset = 0; }
+        eprintln!("unified onset {:.4}s", onset as f32 / SR as f32);
+        if onset < SR { 0 } else { onset.saturating_sub((0.3 * SR as f32) as usize) }
+    };
+
+    let target = track.print.length_seconds
+        .map(|secs| (secs * SR as f32) as usize);
+
+    // ---- per-stem processing ----------------------------------------------
+    // segs/names are indexed in CONFIG order regardless of processing order,
+    // so the mixdown and send matrix read naturally.
+    let mut segs: Vec<Option<Vec<[f32; 2]>>> = (0..stems.len()).map(|_| None).collect();
+    let mut key_env: Vec<f32> = Vec::new();
+
+    for &si in order.iter() {
+        let s = &stems[si];
+        let base = s.file.trim_end_matches(".wav");
+        let d = if chunked && std::path::Path::new(&format!("{}_0.wav", base)).exists() {
             let mut all: Vec<[f32; 2]> = Vec::new();
             let mut tails: Vec<(usize, Vec<[f32; 2]>)> = Vec::new();
-            for ci in 0..8 {
-                let p = format!("/tmp/sp1stem{}_{}.wav", i, ci);
+            for ci in 0..nsec {
+                let p = format!("{}_{}.wav", base, ci);
                 if std::path::Path::new(&p).exists() {
                     let chunk = read_f32_wav(&p);
                     let exact = seclens[ci];
@@ -109,116 +182,63 @@ fn main() {
             // the next section instead of being decapitated at the grid line
             let mut flowed = 0usize;
             for (seam, tail) in tails.iter() {
-                for (k, s) in tail.iter().enumerate() {
+                for (k, s2) in tail.iter().enumerate() {
                     let idx = seam + k;
                     if idx < all.len() {
-                        all[idx][0] += s[0];
-                        all[idx][1] += s[1];
+                        all[idx][0] += s2[0];
+                        all[idx][1] += s2[1];
                     }
                 }
                 flowed += tail.len();
             }
-            eprintln!("stem{}: {} tail frames flowed across seams", i, flowed);
-            eprintln!("stem{}: concatenated {} frames from chunks", i, all.len());
+            eprintln!("{}: {} tail frames flowed across seams", s.name, flowed);
             all
         } else {
-            read_f32_wav(&format!("/tmp/sp1stem{}.wav", i))
+            read_f32_wav(&s.file)
         };
         let eff_start = if chunked { 0 } else { start };
-        let eff_target = if chunked { d.len() } else { target };
+        let eff_target = if chunked { d.len() } else { target.unwrap_or(d.len().saturating_sub(eff_start)) };
         let mut seg: Vec<[f32; 2]> = d.iter().skip(eff_start).take(eff_target).cloned().collect();
         if seg.len() < eff_target {
-            eprintln!("stem{}: short {}s", i, seg.len() / SR);
-            continue;
+            eprintln!("{}: short {}s — padding with silence; a missing stem is a wrong print, not a shorter one",
+                s.name, seg.len() / SR);
+            while seg.len() < eff_target { seg.push([0.0, 0.0]); }
         }
-        // compressor warm-up pre-roll: the chain's long-release compressors bed
-        // their gain reduction over the first bars of program. the track's first
-        // hit otherwise meets a zero-state detector and passes measurably hotter
-        // than every later hit (verified: first kick pinned at 1.0 vs 0.7-0.8
-        // for the rest — the ear catches it immediately). duplicate the opening
-        // bars ahead of the print, then drop them after processing — hit one is
-        // treated like a mid-groove hit. chunked mode is unaffected: sections
-        // there already carry their own tails.
-        let preroll = if chunked {
+
+        // compressor warm-up pre-roll: duplicate the opening bars ahead of the
+        // print so long-release compressors bed their gain reduction before
+        // hit one — the first transient otherwise passes measurably hotter
+        // than every later hit. dropped after processing.
+        let preroll = if chunked || !track.print.warmup_preroll {
             0usize
         } else {
             let unit = (4.0 * SR as f32) as usize;
             if seg.len() > unit + SR {
-                let mut warm: Vec<[f32; 2]> = Vec::with_capacity(unit * 2 + seg.len());
-                for _ in 0..2 { warm.extend_from_slice(&seg[..unit]); }
-                warm.extend_from_slice(&seg);
-                seg = warm;
+                let mut warmbuf: Vec<[f32; 2]> = Vec::with_capacity(unit * 2 + seg.len());
+                for _ in 0..2 { warmbuf.extend_from_slice(&seg[..unit]); }
+                warmbuf.extend_from_slice(&seg);
+                seg = warmbuf;
                 unit * 2
             } else { 0 }
         };
-        if wets[i - 1] > 0.0 {
-            seg = boilerroom_stereo(&seg, wets[i - 1]);
-        }
-        // per-stem eq chains: hp -> warmth-tone/squelch peaks -> lp, cascaded for slope
-        let eq_chains: [&[(u8, f32, f32, f32)]; 4] = [
-            // drums: tight low end, knock body, mud squelch, airy but capped
-            &[(1, 30.0, 0.707, 0.0), (1, 30.0, 0.707, 0.0), (2, 100.0, 0.9, 4.0), (2, 400.0, 1.6, -5.0), (0, 16000.0, 0.707, 0.0)],
-            // bass: owns lows, squelch honk, dark cap
-            &[(1, 32.0, 0.707, 0.0), (2, 250.0, 1.4, -4.0), (0, 3000.0, 0.707, 0.0), (0, 3000.0, 0.707, 0.0)],
-            // pads: clear of bass territory, harshness squelch, dark
-            &[(1, 100.0, 0.707, 0.0), (1, 100.0, 0.707, 0.0), (2, 3200.0, 1.8, -5.5), (0, 7500.0, 0.707, 0.0)],
-            // stabs: thin/eerie, presence lift then harsh squelch above it
-            &[(1, 140.0, 0.707, 0.0), (1, 140.0, 0.707, 0.0), (2, 2800.0, 1.6, -6.0), (0, 9000.0, 0.707, 0.0)],
-        ];
-        eq_chain(&mut seg, eq_chains[i - 1]);
 
-        // warmth stage — drive per stem: drums/bass warmest
-        let drive = [1.6f32, 1.5, 1.25, 1.35][i - 1];
-        warm(&mut seg, drive);
-
-        // ---- machine-shop rack per stem ----
-        match i {
-            1 => { crushdepth(&mut seg, 1.5, 0.6); caliper(&mut seg); }       // drums: crushdepth + caliper tone
-            2 => { lathe(&mut seg, 700.0, 0.55, 0.5, 0.09); }     // bass: resonant sweep
-            3 => { shard(&mut seg, 12.0, 85.0, 0.3, 0.12); turbine(&mut seg, 0.07, 0.6, 0.45); }  // pads: crystals -> phase drift
-            4 => { gearshift(&mut seg, -7.0, 0.15); anvil(&mut seg, 0.3, 0.45); pendulum(&mut seg, 0.11, 0.8); }
-            _ => {}
+        // inline wet — the legacy doctrine: the machine mix REPLACES stem
+        // content. distinct from matrix sends, which feed a shared bus.
+        if s.wet > 0.0 {
+            seg = boilerroom_stereo(&seg, s.wet);
         }
 
-        // tape saturation per stem: bass/drums driven hardest — the acid growl lives here
-        let tape_drives: [(f32, f32, f32); 4] = [
-            (1.8, 0.12, 14000.0),   // drums: drive, bias(even harmonics), rolloff
-            (2.4, 0.18, 11000.0),   // bass: hottest — growl
-            (1.3, 0.08, 13000.0),   // pads: gentle warmth
-            (1.5, 0.10, 14000.0),   // stabs
-        ];
-        let td = tape_drives[i - 1];
-        oxide(&mut seg, td.0, td.1, td.2);
+        eq_chain(&mut seg, &s.eq);
+        warm(&mut seg, s.warmth);
+        apply_machines(&mut seg, &s.machines);
+        oxide(&mut seg, s.tape.0, s.tape.1, s.tape.2);
+        ms_process(&mut seg, s.ms.0, s.ms.1);
+        compress_chain(&mut seg, &s.compressors);
 
-        // M/S per stem: monoize lows, width control
-        // drums tight/centered, bass mono lows, pads wide, stabs moderate width
-        let ms_params: [(f32, f32); 4] = [
-            (200.0, 0.7),   // drums: centered punch
-            (150.0, 0.5),   // bass: mono low end — club systems sum to mono anyway
-            (100.0, 1.45),  // pads: wide
-            (140.0, 1.2),   // stabs: moderate width over the autopan
-        ];
-        ms_process(&mut seg, ms_params[i - 1].0, ms_params[i - 1].1);
-
-        // serial compressor chains per stem: [leveler, peak-catcher]
-        // releases must exceed the sparsest inter-onset interval (~540ms quarter notes in breaks).
-        // short releases let sparse hits pass uncompressed while dense sections sustain reduction —
-        // that INVERTS the arrangement (breaks louder than grooves). 2s+ releases keep gain
-        // reduction pinned across sparse hits so dynamics survive compression.
-        let chains: [&[(f32, f32, f32, f32)]; 4] = [
-            &[(20.0, 2000.0, -15.0, 1.8), (2.0, 900.0, -11.0, 4.0)],   // drums
-            &[(10.0, 1800.0, -20.0, 2.0), (2.5, 800.0, -14.0, 4.0)],   // bass
-            &[(30.0, 2400.0, -19.0, 1.5), (12.0, 1200.0, -16.0, 2.0)], // pads
-            &[(15.0, 2000.0, -19.0, 2.2), (3.0, 1000.0, -15.0, 3.5)],  // stabs
-        ];
-        let peak = seg.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
-        compress_chain(&mut seg, chains[i - 1]);
-        // normalize against the REFERENCE WINDOW (grooveB: bars 32-48 at 112bpm = 68.57s..102.86s)
-        // — dense material sits at target, sparse sections keep their natural dynamic drop.
-        // file-global peak normalization was inverting the arrangement: sparse-break hits pass
-        // nearly uncompressed, then get pinned to full scale, making breaks louder than grooves.
-        let ref_lo: f32 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(68.57);
-        let ref_hi: f32 = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(102.86);
+        // normalize against the reference window — the densest section sits at
+        // target, sparse sections keep their natural dynamic drop. the pre-roll
+        // shifts every absolute position, so the window shifts with it.
+        let (ref_lo, ref_hi) = track.normalize.window_seconds();
         let rs = (ref_lo * SR as f32) as usize + preroll;
         let re = ((ref_hi * SR as f32) as usize).min(seg.len());
         let refpeak = if re > rs {
@@ -227,83 +247,150 @@ fn main() {
             seg.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()))
         };
         if refpeak > 0.0 {
-            let g = 0.8 / refpeak;
+            let g = track.normalize.target_peak / refpeak;
             for f in seg.iter_mut() { f[0] *= g; f[1] *= g; }
         }
-        // per-stem safety limiter — catches sparse-hit overshoots without touching dynamics
-        let mut stemlim = Press::new(80.0, 0.95);
+
+        // per-stem safety limiter — catches sparse-hit overshoots without
+        // touching dynamics
+        let mut stemlim = Press::new(80.0, s.stem_limiter_ceiling);
         stemlim.process(&mut seg);
-        // silence-restoration gate on dry stems: drums/bass gaps are compositional structure.
-        // threshold relative to normalized material (~0.8 peak): open -42dB, close -54dB
-        if i <= 2 {
-            let mut gate = Bulkhead::new(-42.0, -54.0, 90.0);
+
+        // silence-restoration gate on dry stems: gaps are compositional structure
+        if let Some((open, close, hold)) = s.gate {
+            let mut gate = Bulkhead::new(open, close, hold);
             gate.process(&mut seg);
         }
-        // sidechain key input: KICK BAND ONLY — lowpass the drum stem at 100Hz so
-        // snare/hats don't trigger ducking; the bass breathes with the kick alone
-        if i == 1 {
-            let mut lp = Biquad::new_kind(0, 100.0, 0.707, 0.0, SR as f32);
-            drum_env = seg.iter().map(|f| {
+
+        // sidechain key extraction: the kick band only, so snare/hats don't
+        // trigger ducking. extracted from the fully-processed stem in pre-drain
+        // time — the ducking below indexes this same time base, exactly as the
+        // legacy chain aligned them.
+        if s.name == track.sidechain.key_stem {
+            let mut lp = Biquad::new_kind(0, track.sidechain.key_lowpass_hz, 0.707, 0.0, SR as f32);
+            key_env = seg.iter().map(|f| {
                 let mono = (f[0] + f[1]) * 0.5;
                 lp.tick(mono).abs()
             }).collect();
         }
-        // sidechain apply: bass ducks hard to the kick, pads feather-duck for glue
-        if (i == 2 || i == 3) && !drum_env.is_empty() {
-            let depth = if i == 2 { 0.55 } else { 0.22 };
-            let rel = (-1.0f32 / (0.24 * SR as f32)).exp(); // 240ms pump swell — audible breathing
+
+        // ducking: applied HERE, pre-drain — both key and ducked signal are in
+        // pre-drain time at this point and align exactly. the key stem is
+        // processed first by construction, so the envelope always exists.
+        if s.duck_depth > 0.0 && !key_env.is_empty() {
+            let rel = (-1.0f32 / (track.sidechain.release_ms * 0.001 * SR as f32)).exp();
             let mut env = 0.0f32;
             for (n, f) in seg.iter_mut().enumerate() {
-                let d = drum_env.get(n).copied().unwrap_or(0.0);
+                let d = key_env.get(n).copied().unwrap_or(0.0);
                 env = if d > env { d } else { rel * env + (1.0 - rel) * d };
-                let g = 1.0 - depth * (env / 0.75).min(1.0);
+                let g = 1.0 - s.duck_depth * (env / 0.75).min(1.0);
                 f[0] *= g; f[1] *= g;
             }
         }
+
         let rms = (seg.iter().flat_map(|f| f.iter()).map(|&x| x * x).sum::<f32>()
             / (seg.len() * 2) as f32).sqrt();
         let postpeak = seg.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
-        eprintln!("stem{}: pre-peak {:.2} post-peak {:.2} rms {:.3} wet {}", i, peak, postpeak, rms, wets[i - 1]);
+        eprintln!("{}: post-peak {:.2} rms {:.3} wet {}", s.name, postpeak, rms, s.wet);
+
         if preroll > 0 { seg.drain(..preroll); }
-        // print-head time padding: 300ms of ADDED silence. the onset trim can
-        // only subtract what exists — renders whose content starts at sample
-        // ~zero get no headroom from it, and the file opens mid-attack: the
-        // device unmute transient fuses with hit one into a single hot event
-        // (the user-reported "first hit comes in hot" that survived every
-        // amplitude fix). padding is additive and universal.
-        if !chunked {
-            let pad = (0.3 * SR as f32) as usize;
+
+        // print-head time padding: ADDED silence. the device unmute transient
+        // must fire into silence, never fuse with the first onset.
+        if !chunked && track.print.head_pad_seconds > 0.0 {
+            let pad = (track.print.head_pad_seconds * SR as f32) as usize;
             let mut padded: Vec<[f32; 2]> = vec![[0.0, 0.0]; pad];
             padded.extend_from_slice(&seg);
             seg = padded;
         }
-        write_s16_wav(&format!("/tmp/sp1final_stem{}.wav", i), &seg);
-        segs.push(seg);
+
+        if track.print.write_stems {
+            let out = track.print.stem_path_pattern.replace("{name}", &s.name);
+            write_s16_wav(&out, &seg);
+        }
+        segs[si] = Some(seg);
     }
 
-    // stereo mixdown through the brickwall limiter — the master output stage
+    let segs: Vec<Vec<[f32; 2]>> = segs.into_iter().map(|o| o.unwrap_or_default()).collect();
+
+    // ---- reverb matrix: sends tap the printed stems, returns join the bus --
+    // v1 scope note: buses render across the mixdown length — tails truncate
+    // at print end, same as the stems themselves.
     let n = segs.iter().map(|s| s.len()).min().unwrap_or(0);
+    let mut verb_mix: Vec<[f32; 2]> = vec![[0.0, 0.0]; n];
+    for (busname, rcfg) in track.reverbs.iter() {
+        let mut feed: Vec<f32> = vec![0.0; n];
+        let mut any = false;
+        for (si, s) in stems.iter().enumerate() {
+            if let Some(&level) = s.sends.get(busname) {
+                if level > 0.0 && si < segs.len() {
+                    any = true;
+                    let mut hp = Biquad::new_kind(1, rcfg.send_highpass_hz.max(20.0), 0.707, 0.0, SR as f32);
+                    let mut lp = Biquad::new_kind(0, rcfg.send_lowpass_hz.min(SR as f32 * 0.45), 0.707, 0.0, SR as f32);
+                    for j in 0..n.min(segs[si].len()) {
+                        let mono = (segs[si][j][0] + segs[si][j][1]) * 0.5 * level;
+                        feed[j] += hp.tick(lp.tick(mono));
+                    }
+                }
+            }
+        }
+        if !any { continue; }
+
+        if rcfg.machine == ReverbMachine::Boilerroom {
+            // stereo-native machine: run the whole buffer offline, full wet,
+            // scale by return level
+            let wetfeed: Vec<[f32; 2]> = feed.iter().map(|&x| [x, x]).collect();
+            let out = boilerroom_stereo(&wetfeed, 1.0);
+            for j in 0..n {
+                verb_mix[j][0] += out[j][0] * rcfg.return_level;
+                verb_mix[j][1] += out[j][1] * rcfg.return_level;
+            }
+        } else {
+            let mut bus = match rcfg.machine {
+                ReverbMachine::EmtPlate => {
+                    let mut p = EmtPlate::new(SR as f32);
+                    p.set_decay(rcfg.decay_seconds);
+                    p.pre_delay_ms = rcfg.predelay_ms;
+                    ReverbBus::Plate(p)
+                }
+                ReverbMachine::Spaces => ReverbBus::Spaces(
+                    Space::new(SR as f32, rcfg.rt60), Space::new(SR as f32, rcfg.rt60)),
+                ReverbMachine::Spring => ReverbBus::Spring(
+                    Spring711::new(SR as f32), Spring711::new(SR as f32)),
+                ReverbMachine::Boilerroom => unreachable!(),
+            };
+            for j in 0..n {
+                let (wl, wr) = bus.tick(feed[j]);
+                verb_mix[j][0] += wl * rcfg.return_level;
+                verb_mix[j][1] += wr * rcfg.return_level;
+            }
+        }
+        eprintln!("reverb '{}': return {:.2}", busname, rcfg.return_level);
+    }
+
+    // ---- stereo mixdown through the brickwall — the master output stage ----
     let mut mix: Vec<[f32; 2]> = vec![[0.0, 0.0]; n];
     for s in segs.iter() {
-        for j in 0..n {
+        for j in 0..n.min(s.len()) {
             mix[j][0] += s[j][0]; mix[j][1] += s[j][1];
         }
     }
-    for f in mix.iter_mut() { f[0] *= 0.68; f[1] *= 0.68; }  // headroom into the limiter
+    for j in 0..n {
+        mix[j][0] += verb_mix[j][0]; mix[j][1] += verb_mix[j][1];
+    }
+    for f in mix.iter_mut() { f[0] *= track.print.headroom; f[1] *= track.print.headroom; }
     // master tape glue — light drive, ties the bus together
-    oxide(&mut mix, 1.35, 0.06, 15000.0);
+    oxide(&mut mix, track.print.master_tape.0, track.print.master_tape.1, track.print.master_tape.2);
     // vinyl dust — texture layer, quiet but audible in the gaps
-    dust(&mut mix, 0.004);
-    // master M/S: mono everything below 120Hz — club/vinyl safety, then limit
-    ms_process(&mut mix, 120.0, 1.0);
-    let mut lim = Press::new(50.0, 0.89);
+    if track.print.dust > 0.0 { dust(&mut mix, track.print.dust); }
+    // master M/S: mono below the configured floor, then limit
+    ms_process(&mut mix, track.print.mono_below_hz, 1.0);
+    let mut lim = Press::new(track.print.limiter_lookahead_ms, track.print.limiter_ceiling);
     lim.process(&mut mix);
-    // print fade-in: raised-cosine over the first 1.5s. the ear accepts an
-    // entrance that arrives from silence — and after the texture-first opening,
-    // this is what makes the track EMERGE rather than start. applied post-limiter
-    // so no downstream stage re-inflates it.
-    {
-        let fade_len = (1.5 * SR as f32) as usize;
+    // print fade-in: raised-cosine, post-limiter so nothing reinflates it —
+    // the track EMERGES rather than starts
+    if track.print.fade_in_seconds > 0.0 {
+        let fade_len = (track.print.fade_in_seconds * SR as f32) as usize;
         for (i, f) in mix.iter_mut().enumerate().take(fade_len) {
             let frac = i as f32 / fade_len as f32;
             let g = 0.5 - 0.5 * (frac * core::f32::consts::PI).cos();
@@ -311,7 +398,9 @@ fn main() {
             f[1] *= g;
         }
     }
-    write_s16_wav("/tmp/sp1mix.wav", &mix);
+    write_s16_wav(&track.print.mixdown_path, &mix);
     let mpeak = mix.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
-    eprintln!("mixdown: peak {:.3} limited at 0.89 ceiling", mpeak);
+    let names: Vec<&str> = stems.iter().map(|s| s.name.as_str()).collect();
+    eprintln!("mixdown: peak {:.3} limited at {:.2} ceiling — {} stems: {}",
+        mpeak, track.print.limiter_ceiling, names.len(), names.join(", "));
 }

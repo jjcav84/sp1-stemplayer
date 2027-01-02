@@ -1,0 +1,39 @@
+# cavazos112 — the original track, chunked render path.
+# the positional /tmp contract expressed as a config: same files, same
+# section grid, same window. this config IS the regression harness for the
+# legacy chain — if the instrument can't reproduce this print, it isn't done.
+preset = "detroit"
+
+[print]
+length_seconds = 17.142857
+
+[normalize]
+reference_start_seconds = 68.57
+reference_end_seconds = 102.86
+
+[sections]
+tempo = 112.0
+bars = [8, 16, 8, 16, 8, 16, 8, 16]
+
+[sidechain]
+key_stem = "drums"
+
+[[stem]]
+name = "drums"
+file = "/tmp/sp1stem1.wav"
+role = "drums"
+
+[[stem]]
+name = "bass"
+file = "/tmp/sp1stem2.wav"
+role = "bass"
+
+[[stem]]
+name = "pads"
+file = "/tmp/sp1stem3.wav"
+role = "pads"
+
+[[stem]]
+name = "stabs"
+file = "/tmp/sp1stem4.wav"
+role = "stabs"

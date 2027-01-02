@@ -1,0 +1,38 @@
+# lonely — the detroit synthesis, 96 bars at 117bpm.
+# regression config AND production config: the doctrine defaults ARE the
+# detroit preset, so only the track-specifics need saying.
+preset = "detroit"
+
+[print]
+length_seconds = 198.0
+mixdown_path = "/tmp/sp1mix.wav"
+stem_path_pattern = "/tmp/sp1final_stem{name}.wav"
+
+[normalize]
+# the densest section in musical units: grooveB at 117bpm
+tempo = 117.0
+bar_start = 32.0
+bar_end = 48.0
+
+[sidechain]
+key_stem = "drums"
+
+[[stem]]
+name = "drums"
+file = "/tmp/sp1stem1.wav"
+role = "drums"
+
+[[stem]]
+name = "bass"
+file = "/tmp/sp1stem2.wav"
+role = "bass"
+
+[[stem]]
+name = "pads"
+file = "/tmp/sp1stem3.wav"
+role = "pads"
+
+[[stem]]
+name = "stabs"
+file = "/tmp/sp1stem4.wav"
+role = "stabs"
