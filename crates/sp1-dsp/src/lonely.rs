@@ -201,6 +201,7 @@ pub fn drum_score() -> DrumScore {
                 // ear-report diagnosed the intro as a naked booming sub with no
                 // masking — sparse exposure is the genre answer, the groove
                 // builds to four-on-floor by bar 4 instead of arriving instant
+                if b < 2 { continue; } // the kick waits for the pad stream — no naked hit ever exists
                 if b < 4 && q % 2 == 1 { continue; }
                 let jit = (((hh + q * 5) % 7) as f64 - 3.0) * 0.0015;
                 // the entrance fade: kicks ramp in over the first two bars.
@@ -401,11 +402,13 @@ pub fn pad_score() -> Vec<PadEvt> {
         // the bed enters at bar 16 — after the groove establishes, the warmth
         // arrives. never leaves until the final strip. in the outro it IS the
         // ending: the last 4 bars are pad alone, long release into silence.
-        let active = match sct {
-            Section::Intro => false,
-            Section::GrooveA if b < 16 => false,
-            _ => true,
-        };
+        // texture-first entrance: the bed opens the track at bar 0, quiet and
+        // slow-swelling. the splice experiment proved why: hit one read hot in
+        // every print until pasted texture accidentally masked it — a naked
+        // transient in silence is psychoacoustically maximal at ANY amplitude.
+        // the kick now enters into an established stream and gets masked like
+        // every other hit. the bed swells to its full bed level by bar 16.
+        let active = true;
         if !active { continue; }
 
         // one chord per bar in movement bars, else the vamp sits for two.
@@ -416,7 +419,7 @@ pub fn pad_score() -> Vec<PadEvt> {
         let (voicing, n) = vamp_pad(b);
         // attack/release by section — breakdowns swell slow, grooves speak
         // faster, the outro is one long fade.
-        let (attack, dur_mul, cutoff, amp) = match sct {
+        let (mut attack, mut dur_mul, mut cutoff, mut amp) = match sct {
             Section::GrooveA => (1.2, 1.0, 1400.0, 0.3),
             Section::GrooveB => (0.5, 1.0, 2200.0, 0.38),
             Section::BreakA | Section::BreakB => (1.8, 1.4, 2600.0, 0.45), // the breakdown bed opens UP
@@ -425,6 +428,17 @@ pub fn pad_score() -> Vec<PadEvt> {
             Section::Outro => (2.2, 2.0, 2400.0, 0.42),
             Section::Intro => (1.5, 1.0, 1200.0, 0.3),
         };
+        // the opening swell: slow attack, quiet, dark — texture, not a chord
+        // statement. ramps toward full bed level as the drums establish.
+        if b < 8 {
+            attack = 2.5;
+            amp *= 0.4 + b as f32 * 0.06;
+            cutoff = 900.0;
+        } else if b < 16 {
+            attack = 1.8;
+            amp *= 0.75;
+        }
+        let _ = dur_mul;
         let dur_secs = (4.0 * BEAT_SECS * 2.0) * dur_mul; // two bars of life
         evts.push(PadEvt {
             t: bt, midis: voicing, n, dur: dur_secs, amp, cutoff, attack,

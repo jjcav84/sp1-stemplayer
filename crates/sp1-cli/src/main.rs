@@ -30,10 +30,25 @@ fn main() {
     let start = if chunked_input {
         0
     } else {
-        let drums = read_f32_wav("/tmp/sp1stem1.wav");
-        let onset = drums.iter().position(|f| f[0].abs() > 0.01).unwrap_or(0);
+        // key off the EARLIEST content across all stems, not the drum stem alone —
+        // texture-first arrangements open with pads long before the first drum,
+        // and a drums-only trim ate the opening off every stem (the silent-v8 bug)
+        let mut onset = usize::MAX;
+        for i in 1..=4usize {
+            let stem = read_f32_wav(&format!("/tmp/sp1stem{}.wav", i));
+            let o = stem.iter().position(|f| f[0].abs() > 0.01 || f[1].abs() > 0.01).unwrap_or(usize::MAX);
+            onset = onset.min(o);
+        }
+        if onset == usize::MAX { onset = 0; }
         eprintln!("unified onset {:.4}s", onset as f32 / SR as f32);
-        onset.saturating_sub(24)
+        // trim only when there's real leading silence to remove — a slow swell
+        // crosses the detection threshold late, and subtracting padding from
+        // THAT would eat the entrance itself
+        if onset < SR {
+            0
+        } else {
+            onset.saturating_sub((0.3 * SR as f32) as usize)
+        }
     };
 
     // per-chunk onset offsets from stem1 (the kick hits every section downbeat)
@@ -250,6 +265,18 @@ fn main() {
         let postpeak = seg.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
         eprintln!("stem{}: pre-peak {:.2} post-peak {:.2} rms {:.3} wet {}", i, peak, postpeak, rms, wets[i - 1]);
         if preroll > 0 { seg.drain(..preroll); }
+        // print-head time padding: 300ms of ADDED silence. the onset trim can
+        // only subtract what exists — renders whose content starts at sample
+        // ~zero get no headroom from it, and the file opens mid-attack: the
+        // device unmute transient fuses with hit one into a single hot event
+        // (the user-reported "first hit comes in hot" that survived every
+        // amplitude fix). padding is additive and universal.
+        if !chunked {
+            let pad = (0.3 * SR as f32) as usize;
+            let mut padded: Vec<[f32; 2]> = vec![[0.0, 0.0]; pad];
+            padded.extend_from_slice(&seg);
+            seg = padded;
+        }
         write_s16_wav(&format!("/tmp/sp1final_stem{}.wav", i), &seg);
         segs.push(seg);
     }
@@ -271,6 +298,19 @@ fn main() {
     ms_process(&mut mix, 120.0, 1.0);
     let mut lim = Press::new(50.0, 0.89);
     lim.process(&mut mix);
+    // print fade-in: raised-cosine over the first 1.5s. the ear accepts an
+    // entrance that arrives from silence — and after the texture-first opening,
+    // this is what makes the track EMERGE rather than start. applied post-limiter
+    // so no downstream stage re-inflates it.
+    {
+        let fade_len = (1.5 * SR as f32) as usize;
+        for (i, f) in mix.iter_mut().enumerate().take(fade_len) {
+            let frac = i as f32 / fade_len as f32;
+            let g = 0.5 - 0.5 * (frac * core::f32::consts::PI).cos();
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
     write_s16_wav("/tmp/sp1mix.wav", &mix);
     let mpeak = mix.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
     eprintln!("mixdown: peak {:.3} limited at 0.89 ceiling", mpeak);
