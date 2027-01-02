@@ -115,7 +115,7 @@ jobs:
           for f in sp1-machine-shop-*.zip; do
             mv "$f" "$(echo "$f" | sed "s/sp1-machine-shop-/sp1-machine-shop-${TAG}-/")"
           done
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: sp1-machine-shop-*.zip
           generate_release_notes: true
