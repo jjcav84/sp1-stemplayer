@@ -1,0 +1,63 @@
+# lonely + the reverb matrix — the example of the new capability.
+# plate = density on drums (the wall without the swallow: predelay separates
+# hit from tail, hp keeps kick body out); glue = the shared space every stem
+# feeds — the psychoacoustic ensemble illusion, why four stems read as an
+# orchestra. detroit doctrine underneath, the matrix layered on top.
+# NOTE: this is an example, not the regression config — the approved v8 print
+# was doctrine-only, so lonely.toml carries no matrix.
+preset = "detroit"
+
+[print]
+length_seconds = 198.0
+mixdown_path = "/tmp/sp1mix-matrix-test.wav"
+# write_stems = false
+
+[normalize]
+tempo = 117.0
+bar_start = 32.0
+bar_end = 48.0
+
+[sidechain]
+key_stem = "drums"
+
+[reverb.plate]
+machine = "emtplate"
+decay_seconds = 1.0
+predelay_ms = 36.0
+send_highpass_hz = 420.0
+return_level = 0.10
+
+[reverb.glue]
+machine = "spaces"
+rt60 = 1.4
+return_level = 0.06
+
+[[stem]]
+name = "drums"
+file = "/tmp/sp1stem1.wav"
+role = "drums"
+[stem.sends]
+plate = 0.10
+glue = 0.04
+
+[[stem]]
+name = "bass"
+file = "/tmp/sp1stem2.wav"
+role = "bass"
+[stem.sends]
+glue = 0.03
+
+[[stem]]
+name = "pads"
+file = "/tmp/sp1stem3.wav"
+role = "pads"
+[stem.sends]
+glue = 0.06
+
+[[stem]]
+name = "stabs"
+file = "/tmp/sp1stem4.wav"
+role = "stabs"
+[stem.sends]
+plate = 0.06
+glue = 0.05
