@@ -1,6 +1,6 @@
 [package]
 name = "sp1-fx-micrometer"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "SP-1 Micrometer — ATC monitoring DSP: phase-coherent crossover + monitor controller truth tools"
 

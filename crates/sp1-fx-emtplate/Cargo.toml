@@ -1,6 +1,6 @@
 [package]
 name = "sp1-fx-emtplate"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "SP-1 EMT Plate — EMT 140/250 plate reverb — born diffuse, remote damper decay"
 

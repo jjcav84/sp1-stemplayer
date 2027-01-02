@@ -1,6 +1,6 @@
 [package]
 name = "sp1-voice-juno"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "SP-1 Juno — machine-shop rack"
 
