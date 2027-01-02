@@ -7,6 +7,7 @@ use crate::SR;
 pub struct Biquad {
     b0: f32, b1: f32, b2: f32, a1: f32, a2: f32,
     x1: f32, x2: f32, y1: f32, y2: f32,
+    kind: u8, q: f32, gain_db: f32, sr: f32,
 }
 impl Biquad {
     // kind: 0=lowpass 1=highpass 2=peaking(gain_db, negative=squelch notch)
@@ -44,7 +45,18 @@ impl Biquad {
             b0: b0 / a0, b1: b1 / a0, b2: b2 / a0,
             a1: a1 / a0, a2: a2 / a0,
             x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0,
+            kind, q, gain_db, sr,
         }
+    }
+
+    /// recompute coefficients at a new frequency WITHOUT resetting filter
+    /// state — time-varying filters (sweeps, entrance opening) must preserve
+    /// memory or they stop being filters at all. zipper noise is controlled
+    /// by the caller's update rate; per-sample updates are effectively smooth.
+    pub fn set_freq(&mut self, freq: f32) {
+        let fresh = Biquad::new_kind(self.kind, freq, self.q, self.gain_db, self.sr);
+        self.b0 = fresh.b0; self.b1 = fresh.b1; self.b2 = fresh.b2;
+        self.a1 = fresh.a1; self.a2 = fresh.a2;
     }
     pub fn new(kind_highpass: bool, freq: f32, sr: f32) -> Self {
         Self::new_kind(if kind_highpass { 1 } else { 0 }, freq, 0.707, 0.0, sr)

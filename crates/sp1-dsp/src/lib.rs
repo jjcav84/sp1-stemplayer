@@ -28,3 +28,5 @@ pub mod composition;
 pub mod frontend;
 #[cfg(feature = "std")]
 pub mod render;
+pub mod lonely;
+pub mod render_lonely;

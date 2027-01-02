@@ -116,6 +116,26 @@ fn main() {
             eprintln!("stem{}: short {}s", i, seg.len() / SR);
             continue;
         }
+        // compressor warm-up pre-roll: the chain's long-release compressors bed
+        // their gain reduction over the first bars of program. the track's first
+        // hit otherwise meets a zero-state detector and passes measurably hotter
+        // than every later hit (verified: first kick pinned at 1.0 vs 0.7-0.8
+        // for the rest — the ear catches it immediately). duplicate the opening
+        // bars ahead of the print, then drop them after processing — hit one is
+        // treated like a mid-groove hit. chunked mode is unaffected: sections
+        // there already carry their own tails.
+        let preroll = if chunked {
+            0usize
+        } else {
+            let unit = (4.0 * SR as f32) as usize;
+            if seg.len() > unit + SR {
+                let mut warm: Vec<[f32; 2]> = Vec::with_capacity(unit * 2 + seg.len());
+                for _ in 0..2 { warm.extend_from_slice(&seg[..unit]); }
+                warm.extend_from_slice(&seg);
+                seg = warm;
+                unit * 2
+            } else { 0 }
+        };
         if wets[i - 1] > 0.0 {
             seg = boilerroom_stereo(&seg, wets[i - 1]);
         }
@@ -182,8 +202,10 @@ fn main() {
         // — dense material sits at target, sparse sections keep their natural dynamic drop.
         // file-global peak normalization was inverting the arrangement: sparse-break hits pass
         // nearly uncompressed, then get pinned to full scale, making breaks louder than grooves.
-        let rs = (68.57 * SR as f32) as usize;
-        let re = ((102.86 * SR as f32) as usize).min(seg.len());
+        let ref_lo: f32 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(68.57);
+        let ref_hi: f32 = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(102.86);
+        let rs = (ref_lo * SR as f32) as usize + preroll;
+        let re = ((ref_hi * SR as f32) as usize).min(seg.len());
         let refpeak = if re > rs {
             seg[rs..re].iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()))
         } else {
@@ -227,6 +249,7 @@ fn main() {
             / (seg.len() * 2) as f32).sqrt();
         let postpeak = seg.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
         eprintln!("stem{}: pre-peak {:.2} post-peak {:.2} rms {:.3} wet {}", i, peak, postpeak, rms, wets[i - 1]);
+        if preroll > 0 { seg.drain(..preroll); }
         write_s16_wav(&format!("/tmp/sp1final_stem{}.wav", i), &seg);
         segs.push(seg);
     }
