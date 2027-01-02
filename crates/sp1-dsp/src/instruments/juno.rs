@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use crate::synth::delay::DelayC;
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::Rlpf;
-use crate::synth::osc::{PulseBl, SawDpw, SinOsc};
+use crate::synth::osc::{Drift, Noise, PulseBl, SawDpw, SinOsc};
 use crate::synth::pan::xfade2;
 
 /// sc: osc = SawDPW(freq) + SawDPW(freq*(1+detune))*0.7
@@ -27,6 +27,8 @@ pub struct Juno {
     freq: f32, detune: f32, resonance: f32, cutoff: f32,
     fenvamt: f32, lfoamt: f32, lforate: f32, chorusmix: f32,
     sr: f32,
+    drift: Drift,
+    attack: f32, sustain: f32, release: f32,
     /// amp*voice levelScale — set by the renderer per-event
     pub level: f32,
     pub done: bool,
@@ -52,16 +54,41 @@ impl Juno {
             drc: DelayC::new(sr, 0.03, 0.012),
             freq, detune, resonance, cutoff, fenvamt, lfoamt, lforate, chorusmix,
             sr,
+            drift: Drift::new(1, 0.0),
+            attack, sustain, release,
             level: 1.0,
             done: false,
         }
+    }
+    /// colorize — hardware coloration layer: per-voice oscillator drift plus
+    /// component-tolerance variance in filter cutoff, envelope times, detune.
+    /// Deterministic per seed; default construction stays mathematically exact
+    /// so the verification tests keep their reference behavior.
+    pub fn colorize(&mut self, seed: u32) {
+        self.colorize_scaled(seed, 1.0);
+    }
+    /// scaled colorize — amount 0..1 scales drift depth and detune variance.
+    /// stabs need pitch precision (cat-meow sourness when chord voices wander
+    /// apart); pads can take the full analog treatment.
+    pub fn colorize_scaled(&mut self, seed: u32, amount: f32) {
+        let mut n = Noise::new(seed.max(1));
+        let r1 = n.tick();
+        let r2 = n.tick();
+        let r3 = n.tick();
+        self.cutoff *= 1.0 + r1 * 0.02 * amount;
+        self.detune *= 1.0 + r3 * 0.15 * amount;
+        self.drift = Drift::new(seed ^ 0x9e3779b9, 0.0023 * amount);
+        let atk = self.attack * (1.0 + r2 * 0.03 * amount);
+        let rel = self.release * (1.0 + r1 * 0.03 * amount);
+        self.env = EnvGen::linen(self.sr, atk, self.sustain, rel);
     }
     pub fn tick(&mut self) -> [f32; 2] {
         if self.done {
             return [0.0, 0.0];
         }
-        let osc = self.saw1.tick(self.freq) + self.saw2.tick(self.freq * (1.0 + self.detune)) * 0.7
-            + self.sub.tick(self.freq * 0.5, 0.5) * 0.4;
+        let df = self.drift.tick();
+        let osc = self.saw1.tick(self.freq * df) + self.saw2.tick(self.freq * df * (1.0 + self.detune)) * 0.7
+            + self.sub.tick(self.freq * df * 0.5, 0.5) * 0.5;
         let fenv = self.fenv.tick();
         // filter lfo: sin at lforate ranged to 1 +- lfoamt
         let lfov = (self.lfo_phase * 2.0 * core::f64::consts::PI).sin() as f32;

@@ -1,6 +1,6 @@
 [package]
 name = "sp1-fx-crushdepth"
-version = "0.1.0"
+version = "0.4.1"
 edition = "2021"
 description = "Crushdepth — brutal slow-release compressor and grind, from the SP-1 machine-shop rack"
 

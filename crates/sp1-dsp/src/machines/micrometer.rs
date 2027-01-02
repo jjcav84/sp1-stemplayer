@@ -20,6 +20,7 @@ pub struct LpBiquad {
 
 impl LpBiquad {
     pub fn lowpass(freq: f32, q: f32, sr: f32) -> Self {
+        let freq = freq.min(sr * 0.45);
         let w = 2.0 * PI * freq / sr;
         let alpha = w.sin() / (2.0 * q);
         let cw = w.cos();
@@ -34,6 +35,7 @@ impl LpBiquad {
         }
     }
     pub fn highpass(freq: f32, q: f32, sr: f32) -> Self {
+        let freq = freq.min(sr * 0.45);
         let w = 2.0 * PI * freq / sr;
         let alpha = w.sin() / (2.0 * q);
         let cw = w.cos();

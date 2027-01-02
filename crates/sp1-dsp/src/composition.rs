@@ -90,18 +90,27 @@ pub fn drum_score() -> DrumScore {
             let jit = (((hh + q * 5) % 7) as f64 - 3.0) * 0.008;
             let amp = [1.0, 0.84, 0.92, 0.82][q] * base;
             kicks.push(DrumEvt { t: bt + q as f64 + jit, amp: amp as f32, fq: 0.0 });
-            if (hh + q) % 11 == 4 {
-                kicks.push(DrumEvt { t: bt + q as f64 + jit - 0.06, amp: amp as f32 * 0.35, fq: 0.0 });
-            }
+            // no kick flams: flams are a snare rudiment — nobody plays them on
+            // the kick. the composed grace notes read as sloppy flip-flop slaps.
+
         }
         if hh > 10 { kicks.push(DrumEvt { t: bt + 1.5 + hh2 as f64 * 0.004, amp: (base * 0.3) as f32, fq: 0.0 }); }
         if hh % 7 == 3 { kicks.push(DrumEvt { t: bt + 2.75, amp: (base * 0.26) as f32, fq: 0.0 }); }
-        // SNARE: flammed backbeat + displaced ghosts + buzzes
+        // SNARE: the purdie figure — one-handed triplet into the backbeat.
+        // downstroke catch the bounce, grace on the upstroke: two ghosted
+        // triplet partials roll into each accented backbeat, bounce quietest,
+        // upstroke grace a touch louder, then the accent. triplet grid —
+        // the shuffle is composed, not swung-after-the-fact.
         if on {
             let (a2, a4) = if half { (0.42, 0.38) } else { (0.58, 0.52) };
-            snares.push(DrumEvt { t: bt + 1.0 - 0.045, amp: a2 * 0.35, fq: 176.0 });
+            let tri = 1.0f64 / 3.0;
+            // beat-2 backbeat: bounce then upstroke grace rolling in
+            snares.push(DrumEvt { t: bt + 1.0 - 2.0 * tri, amp: a2 * 0.14, fq: 208.0 });
+            snares.push(DrumEvt { t: bt + 1.0 - tri, amp: a2 * 0.22, fq: 200.0 });
             snares.push(DrumEvt { t: bt + 1.0, amp: a2, fq: 188.0 });
-            snares.push(DrumEvt { t: bt + 3.0 - 0.04, amp: a4 * 0.3, fq: 180.0 });
+            // beat-4 backbeat
+            snares.push(DrumEvt { t: bt + 3.0 - 2.0 * tri, amp: a4 * 0.13, fq: 212.0 });
+            snares.push(DrumEvt { t: bt + 3.0 - tri, amp: a4 * 0.2, fq: 203.0 });
             snares.push(DrumEvt { t: bt + 3.0, amp: a4, fq: 196.0 });
             if hh % 5 == 2 { snares.push(DrumEvt { t: bt + 1.75, amp: 0.22, fq: 205.0 }); }
             if hh % 9 == 4 { snares.push(DrumEvt { t: bt + 3.52, amp: 0.17, fq: 171.0 }); }
@@ -225,7 +234,7 @@ pub fn dispatch_drums(s: &DrumScore) -> Vec<DispatchedDrum> {
             buf: if e.amp > 0.5 { DrumBuf::Kick1 } else { DrumBuf::Kick2 },
             slice: 0,
             rate: if e.amp > 0.5 { 0.96 + ((i * 3) % 3) as f32 * 0.008 } else { 0.9 },
-            amp: e.amp * 1.7, decay: 0.3, pan: 0.0,
+            amp: e.amp * 1.7, decay: 0.88, pan: 0.0,
         });
     }
     for e in &s.snares {
@@ -418,6 +427,7 @@ pub fn bell_score() -> Vec<BellEvt> {
 pub fn midicps(m: f32) -> f32 { 440.0 * 2f32.powf((m - 69.0) / 12.0) }
 pub const DET25: f32 = 0.9856638;
 pub const DET8: f32 = 1.0046238;
+pub const DET2: f32 = 1.0011563; // +2 cents — hair of separation without the 32-cent pad/zap mismatch sourness
 pub const BELL_DET: f32 = 1.0040479; // 2^(7/1200)
 pub const TEMPO: f64 = 112.0;
 pub const BEAT_SECS: f64 = 60.0 / TEMPO;

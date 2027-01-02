@@ -26,6 +26,9 @@ struct BiquadLp {
 
 impl BiquadLp {
     fn butter(sr: f64, freq: f64, q: f64) -> Self {
+        // clamp below nyquist — past pi the trig flips coefficient signs and
+        // the filter goes exponentially unstable (validator: 12345hz + 10500hz AA)
+        let freq = freq.min(sr * 0.45);
         let w = 2.0 * PI64 * freq / sr;
         let cw = w.cos();
         let alpha = w.sin() / (2.0 * q);

@@ -114,6 +114,7 @@ impl Plugin for LathePlugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         let (Some(fl), Some(fr)) = (self.fx_l.as_mut(), self.fx_r.as_mut()) else {
             return ProcessStatus::Normal;
         };

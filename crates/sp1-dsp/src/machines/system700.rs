@@ -68,7 +68,7 @@ impl Vco702 {
 /// ladder with reduced feedback nonlinear weighting.
 pub struct Vcf703e {
     ladder: MoogFf,
-    res: f32,
+    pub res: f32,
 }
 
 impl Vcf703e {
@@ -281,6 +281,51 @@ impl AudioDelay721 {
 
 /// 717 analog sequencer — 3 rows × 12 steps of CV with gate positions.
 /// Deterministic: no random — the rows are programmer-set.
+/// The 705 dual ADSR — one envelope, here used as the voice's control
+/// engine: exponential segments in the roland/moog idiom, constructor-baked
+/// rates, gate-driven.
+pub struct Envelope705 {
+    stage: u8, // 0 idle, 1 attack, 2 decay, 3 sustain, 4 release
+    level: f64,
+    attack_k: f64, decay_k: f64, release_k: f64,
+    sustain: f64,
+    pub done: bool,
+    pub active: bool,
+}
+
+impl Envelope705 {
+    pub fn new(sr: f32, attack: f32, decay: f32, sustain: f32, release: f32) -> Self {
+        let k = |t: f32| (-1.0 / (t.max(0.0003) * sr) as f64).exp();
+        Envelope705 {
+            stage: 0, level: 0.0,
+            attack_k: k(attack.max(0.0003)), decay_k: k(decay), release_k: k(release.max(0.0003)),
+            sustain: sustain.clamp(0.0, 1.0) as f64,
+            done: false, active: false,
+        }
+    }
+    pub fn gate_on(&mut self) { self.stage = 1; self.active = true; self.done = false; }
+    pub fn gate_off(&mut self) { if self.active { self.stage = 4; } }
+    pub fn tick(&mut self) -> f32 {
+        match self.stage {
+            1 => {
+                self.level += (1.63 - self.level) * (1.0 - self.attack_k);
+                if self.level >= 1.0 { self.level = 1.0; self.stage = 2; }
+            }
+            2 => {
+                self.level = self.sustain + (self.level - self.sustain) * self.decay_k;
+                if (self.level - self.sustain).abs() < 0.002 { self.level = self.sustain; self.stage = 3; }
+            }
+            3 => {}
+            4 => {
+                self.level *= self.release_k;
+                if self.level < 1e-6 { self.level = 0.0; self.stage = 0; self.active = false; self.done = true; }
+            }
+            _ => {}
+        }
+        self.level as f32
+    }
+}
+
 pub struct Sequencer717 {
     pub rows: [[f32; 12]; 3],
     pub step: usize,

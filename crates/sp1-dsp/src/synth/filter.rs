@@ -70,7 +70,8 @@ impl Hpf {
         f
     }
     fn update_coeffs(&mut self) {
-        let pfreq = self.freq as f64 * 2.0 * PI64 / self.sr as f64 * 0.5;
+        let freq = self.freq.min(self.sr * 0.45) as f64;
+        let pfreq = freq * 2.0 * PI64 / self.sr as f64 * 0.5;
         let c = pfreq.tan();
         let c2 = c * c;
         let sqrt2c = c * core::f64::consts::SQRT_2;
@@ -109,7 +110,8 @@ impl Bpf {
         f
     }
     fn update_coeffs(&mut self) {
-        let pfreq = self.freq as f64 * 2.0 * PI64 / self.sr as f64;
+        let freq = self.freq.min(self.sr * 0.45) as f64;
+        let pfreq = freq * 2.0 * PI64 / self.sr as f64;
         let pbw = self.bw as f64 * pfreq * 0.5;
         let c = 1.0 / pbw.tan();
         let d = 2.0 * pfreq.cos();

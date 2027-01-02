@@ -7,7 +7,10 @@ use crate::math::{F32Ext, F64Ext};
 use alloc::vec::Vec;
 use crate::composition::*;
 use crate::instruments::{apxperc::ApxPerc, bell::Bell, brk::{Brk, BrkRev}, juno::Juno, pulseplus::PulsePlus};
+use crate::synth::osc::Noise;
 use crate::wav::read_f32_wav;
+use crate::machines::emtplate::EmtPlate;
+use crate::synth::filter::Hpf;
 
 /// Sample bank — the Dirt-Samples files the arrangement uses.
 pub struct SampleBank {
@@ -130,11 +133,14 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             if e.t >= t0 && e.t < t1 {
                 if e.slice > 0 || e.decay == 0.06 {
                     let buf = bank.amen_slice(e.slice);
-                    let v = Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr);
+                    let mut v = Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr);
+                    v.colorize((e.t * 2654435.761) as u32 ^ (e.slice as u32) << 4, sr, e.decay);
                     drum_voices.push(DrumVoice::Amen { v, slice: e.slice });
                 } else {
                     let buf = bank.buf(&e.buf, e.slice);
-                    drum_voices.push(DrumVoice::Fwd(Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr)));
+                    let mut v = Brk::new(sr, buf, e.rate, e.amp, e.pan, e.decay, bank.file_sr);
+                    v.colorize_machine((e.t * 2654435.761) as u32 ^ (e.slice as u32) << 4 ^ 0x1234abcd, sr, e.decay);
+                    drum_voices.push(DrumVoice::Fwd(v));
                 }
             }
             di += 1;
@@ -158,6 +164,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             if e.t >= t0 && e.t < t1 {
                 let mut v = PulsePlus::new(sr, midicps(e.midi), e.sustain, 0.35, 0.001, 0.05, e.slideup, 0.07);
                 v.level = e.amp;
+                v.colorize((e.t * 2654435.761) as u32 ^ (e.midi as u32) << 8);
                 bass_voices.push(v);
             }
             bi += 1;
@@ -170,6 +177,7 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
                     let mut v = Juno::new(sr, midicps(m) * DET25, 2.4, 0.35, 0.35, 0.3,
                         0.003, 0.4, 1500.0, 0.0, 0.2, 0.3, 0.08);
                     v.level = 0.4 * e.voice;
+                    v.colorize((e.t * 2654435.761) as u32 ^ (m as u32) << 8);
                     pad_voices.push(v);
                 }
             }
@@ -181,9 +189,10 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             if e.t >= t0 && e.t < t1 {
             if let Some(chord) = &e.midis {
                 for &m in chord {
-                    let mut v = Juno::new(sr, midicps(m) * DET8, 0.35, 0.35, 0.004, 0.15,
-                        0.003, 0.3, 900.0, 3800.0, 0.16, 0.0, 0.1);
+                    let mut v = Juno::new(sr, midicps(m) * DET2, 0.35, 0.5, 0.004, 0.15,
+                        0.005, 0.3, 1400.0, 3800.0, 0.4, 0.0, 0.1);
                     v.level = 0.4 * 0.45;
+                    v.colorize_scaled((e.t * 2654435.761) as u32 ^ ((m as u32) << 8) ^ 0x5a5a5a5a, 0.35);
                     zap_voices.push(v);
                 }
             }
@@ -194,7 +203,10 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
             let e = &bells[belli];
             if e.t >= t0 && e.t < t1 {
                 if let Some(m) = e.midi {
-                    bell_voices.push(Bell::new(sr, midicps(m) * BELL_DET, 1.9, e.pan, 0.5));
+                    let mut b = Bell::new(sr, midicps(m) * BELL_DET, 1.9, e.pan, 0.5);
+                    let mut nz = Noise::new(((e.t * 2654435.761) as u32 ^ 0xbe11).max(1));
+                    b.amp_var = 1.0 + nz.tick() * 0.05;
+                    bell_voices.push(b);
                 }
             }
             belli += 1;
@@ -219,10 +231,200 @@ pub fn render(sr: f32, bank: &SampleBank, bar_start: usize, bar_end: usize) -> S
 
         let mut l = [0.0f32; 2];
         for v in zap_voices.iter_mut() { let o = v.tick(); l[0] += o[0]; l[1] += o[1]; }
-        for v in bell_voices.iter_mut() { let o = v.tick(); l[0] += o[0] * 0.16; l[1] += o[1] * 0.16; }
+        for v in bell_voices.iter_mut() { let o = v.tick(); l[0] += o[0] * 0.12; l[1] += o[1] * 0.12; }
         lead_buf[s][0] += l[0]; lead_buf[s][1] += l[1];
         zap_voices.retain(|v| !v.done);
         bell_voices.retain(|v| !v.done);
     }
+    // ---- drum-bus spatial stage: plate send ----
+    // the sterility fix. dry stems keep full articulation; the send is
+    // highpassed at 250hz so the kick's sub bed stays dry and centered while
+    // snare/hat transients gain a physical room. pre-delay 20ms separates
+    // source from plate — the hit stays carved, the dimension arrives after.
+    // wet 11%: dimension without mud. plate decay 1.6s — tight for drums.
+    {
+        let mut plate = EmtPlate::new(sr);
+        plate.set_decay(1.6);
+        plate.pre_delay_ms = 20.0;
+        let mut send_hp = Hpf::new(sr, 250.0);
+        let wet = 0.17f32;
+        for f in drums_buf.iter_mut() {
+            let mono_send = send_hp.tick((f[0] + f[1]) * 0.5);
+            let (wl, wr) = plate.tick(mono_send);
+            f[0] += wl * wet;
+            f[1] += wr * wet;
+        }
+    }
+
+    // ---- drum-bus staging limiter ----
+    // the kick rings overlap and sum constructively — without protection the
+    // bus flat-tops the s16 print and the clipped low end flaps. fast attack
+    // (0.5ms — drums are transients), ceiling 0.85, release 120ms.
+    {
+        // static trim first: overlapping kick rings sum the bus past full scale
+        // continuously — a limiter working that hard becomes the sound. trim so
+        // the limiter catches transient overshoots only.
+        for f in drums_buf.iter_mut() {
+            f[0] *= 0.62;
+            f[1] *= 0.62;
+        }
+        let ceil = 0.85f32;
+        let att = (-1.0f32 / (0.0005 * sr)).exp();
+        let rel = (-1.0f32 / (0.120 * sr)).exp();
+        let mut g = 1.0f32;
+        for f in drums_buf.iter_mut() {
+            let pk = f[0].abs().max(f[1].abs());
+            let target = if pk * g > ceil { ceil / pk.max(1e-9) } else { 1.0 };
+            g = if target < g {
+                att * g + (1.0 - att) * target
+            } else {
+                rel * g + (1.0 - rel) * target
+            };
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+
+    // ---- bass-bus limiter ----
+    // exposed low-end moments blow out: the pulseplus tanh already saturates
+    // per-voice, but overlapping slides pile up. bass-law limiting: slower
+    // attack (4ms) than a drum limiter — sub frequencies need a fraction of
+    // a cycle before gain moves or the limiter itself becomes a distortion
+    // source. ceiling 0.75, release 150ms tracks program not waveform.
+    {
+        let ceil = 0.75f32;
+        let att = (-1.0f32 / (0.004 * sr)).exp();
+        let rel = (-1.0f32 / (0.150 * sr)).exp();
+        let mut g = 1.0f32;
+        for f in bass_buf.iter_mut() {
+            let pk = f[0].abs().max(f[1].abs());
+            let target = if pk * g > ceil { ceil / pk.max(1e-9) } else { 1.0 };
+            g = if target < g {
+                att * g + (1.0 - att) * target
+            } else {
+                rel * g + (1.0 - rel) * target
+            };
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+
+    // ---- lead-bus trim + limiter ----
+    // stabs read too sharp: drop the bus 2.5db, then a fast-attack peak
+    // limiter at 0.7 catches the zap transients. limiter law: envelope
+    // follower on the stereo peak, gain smoothed down fast (1ms) and
+    // released over 80ms — transparent on sustained material, bites only
+    // the stab fronts.
+    {
+        let trim = 0.75f32; // -2.5db
+        let ceil = 0.70f32;
+        let att = (-1.0f32 / (0.001 * sr)).exp();
+        let rel = (-1.0f32 / (0.080 * sr)).exp();
+        let mut g = 1.0f32;
+        for f in lead_buf.iter_mut() {
+            f[0] *= trim;
+            f[1] *= trim;
+            let pk = f[0].abs().max(f[1].abs());
+            let target = if pk * g > ceil { ceil / pk.max(1e-9) } else { 1.0 };
+            g = if target < g {
+                att * g + (1.0 - att) * target
+            } else {
+                rel * g + (1.0 - rel) * target
+            };
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
+
+    // ---- print stage: converter/monitor color ----
+    // apogee x genelec x adam — the user directive: nothing in a real playback
+    // chain is transparent, and the print shouldn't be either. three characters
+    // blended subtle: apogee converter warmth (even harmonics + LF weight),
+    // genelec controlled presence, adam ribbon-tweeter air. applied to every
+    // stem as the last stage before the write — this IS the print color.
+    {
+        fn rbj_lowshelf(sr: f32, f0: f32, db: f32) -> [f32; 5] {
+            let a = 10f32.powf(db / 40.0);
+            let w0 = 2.0 * core::f32::consts::PI * f0 / sr;
+            let alpha = w0.sin() / 2.0 * core::f32::consts::SQRT_2;
+            let cw = w0.cos();
+            let tsas = 2.0 * a.sqrt() * alpha;
+            let b0 = a * ((a + 1.0) - (a - 1.0) * cw + tsas);
+            let b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cw);
+            let b2 = a * ((a + 1.0) - (a - 1.0) * cw - tsas);
+            let a0 = (a + 1.0) + (a - 1.0) * cw + tsas;
+            let a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cw);
+            let a2 = (a + 1.0) + (a - 1.0) * cw - tsas;
+            [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
+        }
+        fn rbj_highshelf(sr: f32, f0: f32, db: f32) -> [f32; 5] {
+            let a = 10f32.powf(db / 40.0);
+            let w0 = 2.0 * core::f32::consts::PI * f0 / sr;
+            let alpha = w0.sin() / 2.0 * core::f32::consts::SQRT_2;
+            let cw = w0.cos();
+            let tsas = 2.0 * a.sqrt() * alpha;
+            let b0 = a * ((a + 1.0) + (a - 1.0) * cw + tsas);
+            let b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cw);
+            let b2 = a * ((a + 1.0) + (a - 1.0) * cw - tsas);
+            let a0 = (a + 1.0) - (a - 1.0) * cw + tsas;
+            let a1 = 2.0 * ((a - 1.0) + (a + 1.0) * cw);
+            let a2 = (a + 1.0) - (a - 1.0) * cw - tsas;
+            [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]
+        }
+        fn rbj_peak(sr: f32, f0: f32, db: f32, q: f32) -> [f32; 5] {
+            let a = 10f32.powf(db / 40.0);
+            let w0 = 2.0 * core::f32::consts::PI * f0 / sr;
+            let alpha = w0.sin() / (2.0 * q);
+            let cw = w0.cos();
+            let b0 = 1.0 + alpha * a;
+            let b1 = -2.0 * cw;
+            let b2 = 1.0 - alpha * a;
+            let a0 = 1.0 + alpha / a;
+            let a1v = -2.0 * cw;
+            let a2 = 1.0 - alpha / a;
+            [b0 / a0, b1 / a0, b2 / a0, a1v / a0, a2 / a0]
+        }
+        struct Bq { c: [f32; 5], x1: f32, x2: f32, y1: f32, y2: f32 }
+        impl Bq {
+            fn new(c: [f32; 5]) -> Self { Bq { c, x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 } }
+            fn tick(&mut self, x: f32) -> f32 {
+                let y = self.c[0] * x + self.c[1] * self.x1 + self.c[2] * self.x2
+                    - self.c[3] * self.y1 - self.c[4] * self.y2;
+                self.x2 = self.x1; self.x1 = x;
+                self.y2 = self.y1; self.y1 = y;
+                y
+            }
+        }
+        let print_one = |buf: &mut [[f32; 2]], sr: f32| {
+            let mut ls = [Bq::new(rbj_lowshelf(sr, 90.0, 0.6)), Bq::new(rbj_lowshelf(sr, 90.0, 0.6))];
+            let mut pk = [Bq::new(rbj_peak(sr, 2800.0, 0.7, 0.6)), Bq::new(rbj_peak(sr, 2800.0, 0.7, 0.6))];
+            let mut hs = [Bq::new(rbj_highshelf(sr, 9500.0, 1.5)), Bq::new(rbj_highshelf(sr, 9500.0, 1.5))];
+            // dc blocker for the even-harmonic stage — transformers pass no dc
+            let dc_r = (-2.0f32 * core::f32::consts::PI * 3.0 / sr).exp();
+            let mut dc_x = [0.0f32; 2];
+            let mut dc_y = [0.0f32; 2];
+            for f in buf.iter_mut() {
+                for ch in 0..2 {
+                    let mut x = f[ch];
+                    x = ls[ch].tick(x);
+                    x = pk[ch].tick(x);
+                    x = hs[ch].tick(x);
+                    // apogee even harmonics: gentle asymmetric curvature, ~-40dB
+                    // 2nd harmonic at program level — warmth not distortion
+                    x = x + 0.018 * x * x;
+                    // dc block: y = x - x1 + r*y1
+                    let y = x - dc_x[ch] + dc_r * dc_y[ch];
+                    dc_x[ch] = x;
+                    dc_y[ch] = y;
+                    f[ch] = y;
+                }
+            }
+        };
+        print_one(&mut drums_buf, sr);
+        print_one(&mut bass_buf, sr);
+        print_one(&mut pads_buf, sr);
+        print_one(&mut lead_buf, sr);
+    }
+
     Stems { drums: drums_buf, bass: bass_buf, pads: pads_buf, lead: lead_buf }
 }

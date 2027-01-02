@@ -5,7 +5,7 @@
 use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::{EnvGen, XLine};
 use crate::synth::filter::MoogFf;
-use crate::synth::osc::{PulseBl, SawDpw};
+use crate::synth::osc::{Drift, Noise, PulseBl, SawDpw};
 
 /// sc: fq = freq * XLine.kr(slideup, 1.0, slidedur)
 ///   osc = SawDPW(fq) + SawDPW(fq*0.5)*0.8 + Pulse(fq, 0.35)*0.6
@@ -20,6 +20,9 @@ pub struct PulsePlus {
     pulse: PulseBl,
     moog: MoogFf,
     freq: f32, resonance: f32,
+    drift: Drift,
+    sustain: f32, attack: f32, release: f32,
+    sr: f32,
     /// amp*voice — renderer sets per event
     pub level: f32,
     pub done: bool,
@@ -36,15 +39,32 @@ impl PulsePlus {
             pulse: PulseBl::new(sr),
             moog: MoogFf::new(sr, 900.0),
             freq, resonance,
+            drift: Drift::new(1, 0.0),
+            sustain, attack, release,
+            sr,
             level: 1.0,
             done: false,
         }
+    }
+    /// colorize — hardware coloration layer: oscillator drift plus
+    /// component-tolerance variance in resonance and envelope times.
+    /// Deterministic per seed.
+    pub fn colorize(&mut self, seed: u32) {
+        let mut n = Noise::new(seed.max(1));
+        let r1 = n.tick();
+        let r2 = n.tick();
+        self.resonance *= 1.0 + r1 * 0.05;
+        self.drift = Drift::new(seed ^ 0x5bd1e995, 0.002);
+        let atk = self.attack * (1.0 + r2 * 0.03);
+        let rel = self.release * (1.0 + r1 * 0.03);
+        self.env = EnvGen::linen(self.sr, atk, self.sustain, rel);
+        self.fenv = EnvGen::perc(self.sr, atk, self.sustain * 2.0 + 0.06, -4.0);
     }
     pub fn tick(&mut self) -> [f32; 2] {
         if self.done {
             return [0.0, 0.0];
         }
-        let fq = self.freq * self.slide.tick();
+        let fq = self.freq * self.slide.tick() * self.drift.tick();
         let osc = self.saw1.tick(fq) + self.saw2.tick(fq * 0.5) * 0.8 + self.pulse.tick(fq, 0.35) * 0.6;
         // fenv in sc carries no level scale in the ugen call — perc(attack, sustain*2+0.06) * 0.6
         let fenv = self.fenv.tick() * 0.6;

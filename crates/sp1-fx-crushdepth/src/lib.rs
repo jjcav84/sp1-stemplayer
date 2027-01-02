@@ -104,6 +104,7 @@ impl Plugin for CrushdepthPlugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         let (Some(left), Some(right)) = (self.left.as_mut(), self.right.as_mut()) else {
             return ProcessStatus::Normal;
         };

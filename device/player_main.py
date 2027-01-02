@@ -19,6 +19,11 @@ import adafruit_cs42l42
 import sp1_controls
 import sp1_wavplayer
 
+try:
+    import sp1_fx
+except ImportError:
+    sp1_fx = None
+
 __version__ = "3.2.0"
 
 STEMS = (0, 1, 2, 3)  # stem per fader, left to right
@@ -50,6 +55,8 @@ PREV_RESTART_SECONDS = 3.0
 
 RATE = sp1_wavplayer.RATE
 BLOCK_SECONDS = sp1_wavplayer.BLOCK_SECONDS
+BLOCK = sp1_wavplayer.BLOCK
+BLOCK_FRAMES = sp1_wavplayer.BLOCK_FRAMES
 
 I2S_BUFFER_MS = 16  # I2SOut.c's `buffer_length_ms`
 I2S_DMA_BYTES = (RATE * I2S_BUFFER_MS * 2 * 2 // 1000 + 3) & ~3  # 3,072 B
@@ -457,10 +464,12 @@ def _bar(v):
 class FaderMix:
     """The four faders, wired to a `Player`'s four voices."""
 
-    def __init__(self, player, controls, taper=TAPER, poll=FADER_POLL, measure=False):
+    def __init__(self, player, controls, taper=TAPER, poll=FADER_POLL, measure=False, rack=None, writer=None):
         self.player = player
         self.controls = controls
         self.taper = taper
+        self.rack = rack  # FXRack or None — mutes multiply into every level
+        self.fx_modal = False  # True: FADER4 is the filter sweep, not stem 4
         self.per_chunk = poll_count(poll, player.nstems)
         self.next = 0
 
@@ -477,20 +486,36 @@ class FaderMix:
         self._deadband = sp1_controls.FADER_DEADBAND
         self._scale = sp1_controls.fader_scale
 
-        self._voice = player.mixer.voice
+        self._writer = writer  # native ring backend: callable(i, eff) or None
+        self._voice = player.mixer.voice if writer is None else None
         self._n = player.nstems
         self.levels = [0.0] * self._n
         for i in range(self._n):
             self._set(i, self._raw[i])
 
+    def _write_level(self, i, eff):
+        if self._writer is not None:
+            self._writer(i, eff)
+        else:
+            self._voice[i].level = eff
+            self._voice[self._n + i].level = eff
+
     def _set(self, i, raw):
-        """One fader's raw reading -> both banks' level for that stem."""
+        """One fader's raw reading -> both banks' level for that stem.
+
+        In fx_modal the fourth fader is the filter sweep instead: the stem
+        keeps the level it had when the punch landed, and its fader comes
+        back as a level when the punch releases."""
         g = self._scale(raw)
         if self.taper != 1:
             g = g**self.taper
+        if self.fx_modal and i == 3 and self.rack is not None:
+            self.rack.set_sweep(g)
+            return
+        mute = self.rack.mutes[i] if self.rack is not None and i < len(self.rack.mutes) else 1.0
         self.levels[i] = g
-        self._voice[i].level = g
-        self._voice[self._n + i].level = g
+        eff = g * mute
+        self._write_level(i, eff)
 
     def poll(self, player=None, stats=None):
         """The `on_chunk` hook. Signature takes the player's two arguments so
@@ -869,6 +894,171 @@ def _aggregate(agg, st):
     agg["tracks"] += 1
 
 
+def _run_native(
+    tracks,
+    index,
+    repeat,
+    stems,
+    at,
+    audio,
+    controls,
+    rack,
+    watch,
+    progress,
+    taper,
+    poll,
+    measure,
+    volume_step,
+):
+    """The native-streaming track loop — python controls, C streams.
+
+    The ring player owns the files, the mixing, and the deadlines; this loop
+    is the control surface at whatever cadence it manages. Nothing here is
+    time-critical: worst case a fader moves a few milliseconds late, which no
+    hand has ever felt. Track transitions carry a small gap in v1 — the echo
+    tail rings across it, which is honestly musical.
+    """
+    import sp1core
+
+    if len(stems) != 4:
+        raise ValueError("native streaming wants all four stems")
+    agg = {
+        "chunks": 0, "blocks": 0, "underruns": 0, "seconds": 0.0,
+        "slips": 0, "tracks": 0, "played": [], "stems": tuple(stems),
+    }
+    skip_at = 0.0
+    first = True
+    total_tracks = len(tracks)
+
+    while True:
+        song, index = open_track(tracks, index, max(stems))
+        _announce(song)
+        at_bytes = 0
+        if first and at:
+            at_bytes = int(at / BLOCK_SECONDS) * BLOCK
+        first = False
+
+        files = []
+        sizes = []
+        try:
+            for s in stems:
+                f = open(song.paths[s], "rb")
+                f.seek(song.starts[s] + at_bytes)
+                files.append(f)
+                sizes.append(max(0, song.sizes[s] - at_bytes))
+
+            rp = sp1core.RingPlayer()
+            rp.play(files, sizes)
+            if rack is not None:
+                rack.bind(rp)
+                audio.play(rack.tail)
+            else:
+                audio.play(rp)
+            audio.muted = False
+
+            shim = _NativeShim(len(stems))
+            transport = Transport(audio, controls, step=volume_step)
+            mix = FaderMix(
+                shim, controls, taper=taper, poll=poll, measure=measure,
+                rack=rack, writer=rp.set_level,
+            )
+            mix.transport = transport
+            perf = None
+            if rack is not None:
+                perf = sp1_fx.PerformanceButtons(controls, rack, mix)
+            tuner = None
+            if rack is not None and getattr(rack, "fused", None) is not None:
+                tuner = sp1_fx.SerialTuner(rack)
+            live["rack"] = rack
+            live["player"] = rp
+            live["mix"] = mix
+            live["perf"] = perf
+            live["tuner"] = tuner
+
+            print(
+                "NPLAY|%s|%d|%.3f|%.1f"
+                % (song.path, rp.total_frames, rp.total_frames / 48000.0, song.seconds)
+            )
+
+            st = {"blocks": 0, "underruns": 0}
+            total = rp.total_frames
+            tuneat = [0]
+            posat = [time.monotonic()]
+            skip = 0
+            while rp.position < total:
+                mix.poll()
+                if perf is not None:
+                    perf.poll()
+                if tuner is not None:
+                    tuneat[0] += 1
+                    if tuneat[0] >= 24:
+                        tuneat[0] = 0
+                        tuner.poll()
+                skip = transport.poll()
+                if skip:
+                    break
+                st["blocks"] = rp.position // BLOCK_FRAMES
+                st["underruns"] = rp.underruns
+                if watch is not None:
+                    watch(rp, st, mix)
+                if progress and time.monotonic() - posat[0] >= progress:
+                    posat[0] = time.monotonic()
+                    occ = rp.ring_occupancy
+                    lows = rp.ring_lows
+                    print(
+                        "POS|%.1f|%d|%s|%s"
+                        % (
+                            rp.position / 48000.0,
+                            rp.underruns,
+                            ",".join(str(o) for o in occ),
+                            ",".join(str(l) for l in lows),
+                        )
+                    )
+                time.sleep(0.004)
+            rp.stop()
+            agg["underruns"] += rp.underruns
+            agg["blocks"] += rp.position // BLOCK_FRAMES
+            agg["played"].append(song.path)
+            agg["tracks"] += 1
+            print(
+                "NDONE|%s|%d|%d|%d"
+                % (song.path, rp.position, rp.underruns, rp.starve_frames)
+            )
+            del rp
+        finally:
+            for f in files:
+                try:
+                    f.close()
+                except Exception:
+                    pass
+        gc.collect()
+
+        if skip:
+            index = (index + skip) % total_tracks
+            continue
+        index += 1
+        if index >= total_tracks:
+            if repeat:
+                index = 0
+            else:
+                break
+    return agg
+
+
+class _NativeShim:
+    """Just enough player for FaderMix in native mode."""
+
+    def __init__(self, nstems):
+        self.nstems = nstems
+        self.mixer = None
+
+
+
+# live-tuning surface: while a song plays these refs point at the chain
+# objects — after Ctrl-C they stay reachable as player_main.live[...].
+live = {}
+
+
 def run(
     seconds=None,
     at=0.0,
@@ -978,6 +1168,36 @@ def run(
         controls = sp1_controls.Controls(
             buttons=buttons, faders=True, battery=False, charger=False
         )
+        # the performance layer allocates before the player's banks so the
+        # echo's contiguous buffer wins the heap. degrade, never brick.
+        rack = None
+        if sp1_fx is not None:
+            try:
+                rack = sp1_fx.FXRack()
+            except MemoryError:
+                rack = None
+        try:
+            import sp1core as _sp1core_check
+            _have_ring = hasattr(_sp1core_check, "RingPlayer")
+        except ImportError:
+            _have_ring = False
+        if _have_ring:
+            return _run_native(
+                tracks=tracks,
+                index=index,
+                repeat=repeat,
+                stems=stems,
+                at=at,
+                audio=audio,
+                controls=controls,
+                rack=rack,
+                watch=watch,
+                progress=progress,
+                taper=taper,
+                poll=poll,
+                measure=measure,
+                volume_step=volume_step,
+            )
         player = sp1_wavplayer.Player(
             song,
             audio,
@@ -988,9 +1208,23 @@ def run(
             mixer_pad=mixer_pad,
             mixer_buffer=mixer_buffer,
         )
-        mix = FaderMix(player, controls, taper=taper, poll=poll, measure=measure)
+        if rack is not None:
+            rack.bind(player.mixer)
+            player.chain = rack.tail
+        mix = FaderMix(player, controls, taper=taper, poll=poll, measure=measure, rack=rack)
+        perf = None
         if buttons:
             transport = Transport(audio, controls, step=volume_step)
+            if rack is not None:
+                perf = sp1_fx.PerformanceButtons(controls, rack, mix)
+        tuner = None
+        if rack is not None and getattr(rack, "fused", None) is not None:
+            tuner = sp1_fx.SerialTuner(rack)
+        live["rack"] = rack
+        live["player"] = player
+        live["mix"] = mix
+        live["perf"] = perf
+        live["tuner"] = tuner
 
         mix.transport = transport
         need = max(player.stems)
@@ -1052,6 +1286,11 @@ def run(
                 % (volume_step, volume_step * -CS_MIN_DB)
             )
             print("  level: %s" % transport.meter())
+            if rack is not None:
+                print(
+                    "  performance: TRACK1-4 kill stems, PLAY punch FX "
+                    "(filter sweep on FADER4, echo %d ms)" % rack.echo_ms
+                )
         else:
             print(
                 "  buttons: off (buttons=False) -- the hook is the plain "
@@ -1085,8 +1324,17 @@ def run(
 
         state = [time.monotonic()]
 
+        tuneat = [0]
+
         def tick(p, st):
             mix.poll()
+            if perf is not None:
+                perf.poll()
+            if tuner is not None:
+                tuneat[0] += 1
+                if tuneat[0] >= 8:
+                    tuneat[0] = 0
+                    tuner.poll()
             skip = transport.poll() if transport is not None else 0
             if watch is not None:
                 watch(p, st, mix)

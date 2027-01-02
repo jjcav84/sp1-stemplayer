@@ -30,10 +30,25 @@ fn main() {
     let start = if chunked_input {
         0
     } else {
-        let drums = read_f32_wav("/tmp/sp1stem1.wav");
-        let onset = drums.iter().position(|f| f[0].abs() > 0.01).unwrap_or(0);
+        // key off the EARLIEST content across all stems, not the drum stem alone —
+        // texture-first arrangements open with pads long before the first drum,
+        // and a drums-only trim ate the opening off every stem (the silent-v8 bug)
+        let mut onset = usize::MAX;
+        for i in 1..=4usize {
+            let stem = read_f32_wav(&format!("/tmp/sp1stem{}.wav", i));
+            let o = stem.iter().position(|f| f[0].abs() > 0.01 || f[1].abs() > 0.01).unwrap_or(usize::MAX);
+            onset = onset.min(o);
+        }
+        if onset == usize::MAX { onset = 0; }
         eprintln!("unified onset {:.4}s", onset as f32 / SR as f32);
-        onset.saturating_sub(24)
+        // trim only when there's real leading silence to remove — a slow swell
+        // crosses the detection threshold late, and subtracting padding from
+        // THAT would eat the entrance itself
+        if onset < SR {
+            0
+        } else {
+            onset.saturating_sub((0.3 * SR as f32) as usize)
+        }
     };
 
     // per-chunk onset offsets from stem1 (the kick hits every section downbeat)
@@ -116,6 +131,26 @@ fn main() {
             eprintln!("stem{}: short {}s", i, seg.len() / SR);
             continue;
         }
+        // compressor warm-up pre-roll: the chain's long-release compressors bed
+        // their gain reduction over the first bars of program. the track's first
+        // hit otherwise meets a zero-state detector and passes measurably hotter
+        // than every later hit (verified: first kick pinned at 1.0 vs 0.7-0.8
+        // for the rest — the ear catches it immediately). duplicate the opening
+        // bars ahead of the print, then drop them after processing — hit one is
+        // treated like a mid-groove hit. chunked mode is unaffected: sections
+        // there already carry their own tails.
+        let preroll = if chunked {
+            0usize
+        } else {
+            let unit = (4.0 * SR as f32) as usize;
+            if seg.len() > unit + SR {
+                let mut warm: Vec<[f32; 2]> = Vec::with_capacity(unit * 2 + seg.len());
+                for _ in 0..2 { warm.extend_from_slice(&seg[..unit]); }
+                warm.extend_from_slice(&seg);
+                seg = warm;
+                unit * 2
+            } else { 0 }
+        };
         if wets[i - 1] > 0.0 {
             seg = boilerroom_stereo(&seg, wets[i - 1]);
         }
@@ -141,7 +176,7 @@ fn main() {
             1 => { crushdepth(&mut seg, 1.5, 0.6); caliper(&mut seg); }       // drums: crushdepth + caliper tone
             2 => { lathe(&mut seg, 700.0, 0.55, 0.5, 0.09); }     // bass: resonant sweep
             3 => { shard(&mut seg, 12.0, 85.0, 0.3, 0.12); turbine(&mut seg, 0.07, 0.6, 0.45); }  // pads: crystals -> phase drift
-            4 => { gearshift(&mut seg, -7.0, 0.35); anvil(&mut seg, 0.3, 0.45); pendulum(&mut seg, 0.11, 0.8); }
+            4 => { gearshift(&mut seg, -7.0, 0.15); anvil(&mut seg, 0.3, 0.45); pendulum(&mut seg, 0.11, 0.8); }
             _ => {}
         }
 
@@ -182,8 +217,10 @@ fn main() {
         // — dense material sits at target, sparse sections keep their natural dynamic drop.
         // file-global peak normalization was inverting the arrangement: sparse-break hits pass
         // nearly uncompressed, then get pinned to full scale, making breaks louder than grooves.
-        let rs = (68.57 * SR as f32) as usize;
-        let re = ((102.86 * SR as f32) as usize).min(seg.len());
+        let ref_lo: f32 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(68.57);
+        let ref_hi: f32 = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(102.86);
+        let rs = (ref_lo * SR as f32) as usize + preroll;
+        let re = ((ref_hi * SR as f32) as usize).min(seg.len());
         let refpeak = if re > rs {
             seg[rs..re].iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()))
         } else {
@@ -227,6 +264,19 @@ fn main() {
             / (seg.len() * 2) as f32).sqrt();
         let postpeak = seg.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
         eprintln!("stem{}: pre-peak {:.2} post-peak {:.2} rms {:.3} wet {}", i, peak, postpeak, rms, wets[i - 1]);
+        if preroll > 0 { seg.drain(..preroll); }
+        // print-head time padding: 300ms of ADDED silence. the onset trim can
+        // only subtract what exists — renders whose content starts at sample
+        // ~zero get no headroom from it, and the file opens mid-attack: the
+        // device unmute transient fuses with hit one into a single hot event
+        // (the user-reported "first hit comes in hot" that survived every
+        // amplitude fix). padding is additive and universal.
+        if !chunked {
+            let pad = (0.3 * SR as f32) as usize;
+            let mut padded: Vec<[f32; 2]> = vec![[0.0, 0.0]; pad];
+            padded.extend_from_slice(&seg);
+            seg = padded;
+        }
         write_s16_wav(&format!("/tmp/sp1final_stem{}.wav", i), &seg);
         segs.push(seg);
     }
@@ -248,6 +298,19 @@ fn main() {
     ms_process(&mut mix, 120.0, 1.0);
     let mut lim = Press::new(50.0, 0.89);
     lim.process(&mut mix);
+    // print fade-in: raised-cosine over the first 1.5s. the ear accepts an
+    // entrance that arrives from silence — and after the texture-first opening,
+    // this is what makes the track EMERGE rather than start. applied post-limiter
+    // so no downstream stage re-inflates it.
+    {
+        let fade_len = (1.5 * SR as f32) as usize;
+        for (i, f) in mix.iter_mut().enumerate().take(fade_len) {
+            let frac = i as f32 / fade_len as f32;
+            let g = 0.5 - 0.5 * (frac * core::f32::consts::PI).cos();
+            f[0] *= g;
+            f[1] *= g;
+        }
+    }
     write_s16_wav("/tmp/sp1mix.wav", &mix);
     let mpeak = mix.iter().flat_map(|f| f.iter()).fold(0.0f32, |a, &b| a.max(b.abs()));
     eprintln!("mixdown: peak {:.3} limited at 0.89 ceiling", mpeak);

@@ -8,6 +8,13 @@ import gc
 import time
 
 import audiocore
+
+try:
+    import sp1core
+    HAVE_NATIVE_PCM = hasattr(sp1core, "pcm_buffer")
+except ImportError:
+    sp1core = None
+    HAVE_NATIVE_PCM = False
 import audiomixer
 
 try:
@@ -193,7 +200,12 @@ class Player:
         self.nstems = len(stems)
 
         if chunk_bytes is None:
-            chunk_bytes = min(MAX_CHUNK_BYTES, PCM_BUDGET // (2 * self.nstems))
+            if HAVE_NATIVE_PCM and len(stems) == sp1core.STEMS:
+                # static streaming memory: the geometry is committed at
+                # compile time, and allocation can never fail or fragment
+                chunk_bytes = sp1core.CHUNK_BYTES
+            else:
+                chunk_bytes = min(MAX_CHUNK_BYTES, PCM_BUDGET // (2 * self.nstems))
         self.chunk_bytes = _round_blocks(chunk_bytes)
         self.fade_ms = fade_ms
         self.gc_every = max(1, gc_every)
@@ -244,6 +256,7 @@ class Player:
 
         self._open()
         self._started = False
+        self.chain = None  # an FXRack tail when the performance layer is wired
         self.stats = {}
 
     # -- the mixer, sized to the chunk -------------------------------------
@@ -394,9 +407,17 @@ class Player:
     def _alloc(self):
         """Two banks of one PCM chunk per stem, and the views over them."""
         n = self.chunk_bytes
+        native = (
+            HAVE_NATIVE_PCM
+            and self.nstems == sp1core.STEMS
+            and n == sp1core.CHUNK_BYTES
+        )
         self._buf, self._bmv, self._mv, self._full = [], [], [], []
-        for _ in range(2):
-            bufs = [bytearray(n) for _ in range(self.nstems)]
+        for bank in range(2):
+            if native:
+                bufs = [sp1core.pcm_buffer(bank, j) for j in range(self.nstems)]
+            else:
+                bufs = [bytearray(n) for _ in range(self.nstems)]
             bmv = [memoryview(b) for b in bufs]
             mv = [memoryview(b).cast("h") for b in bufs]
             self._buf.append(bufs)
@@ -532,7 +553,10 @@ class Player:
         if not self._started:
             # Audio.play() mutes across the swap and leaves the mute where it
             # found it, so the caller's `muted` state survives this.
-            self.audio.play(self.mixer)
+            # `chain` is the FX rack's tail when one is wired — the output
+            # plays the chain, the chain pulls the mixer, same samples either
+            # way, so this is the one substitution point for effects.
+            self.audio.play(self.chain if self.chain is not None else self.mixer)
             self._started = True
 
         st = {

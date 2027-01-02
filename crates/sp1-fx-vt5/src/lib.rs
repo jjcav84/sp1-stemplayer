@@ -7,6 +7,10 @@ pub struct Vt5Plugin {
     params: Arc<Vt5Params>,
     fx: Option<Vt5>,
     sr: Option<f32>,
+    // the setters rebuild the passive network — zeroing all band state.
+    // applying them every block clicks at block boundaries and breaks host
+    // automation, so cache and compare
+    applied: [f32; 3],
 }
 
 #[derive(Params)]
@@ -54,7 +58,7 @@ impl Default for Vt5Params {
 
 impl Default for Vt5Plugin {
     fn default() -> Self {
-        Self { params: Arc::new(Vt5Params::default()), fx: None, sr: None }
+        Self { params: Arc::new(Vt5Params::default()), fx: None, sr: None, applied: [f32::NAN; 3] }
     }
 }
 
@@ -98,15 +102,20 @@ impl Plugin for Vt5Plugin {
     }
 
     fn process(&mut self, buffer: &mut Buffer, _aux: &mut AuxiliaryBuffers, _context: &mut impl ProcessContext<Self>) -> ProcessStatus {
+        let _ftz = sp1_dsp::ftz::ScopedFtzDaz::enter();
         let Some(fx) = self.fx.as_mut() else {
             return ProcessStatus::Normal;
         };
-        fx.l.set_low_boost(1, self.params.lowboost.value());
-        fx.r.set_low_boost(1, self.params.lowboost.value());
-        fx.l.set_high_boost(3, 2, self.params.hiboost.value());
-        fx.r.set_high_boost(3, 2, self.params.hiboost.value());
-        fx.l.set_low_cut(2, self.params.lowcut.value());
-        fx.r.set_low_cut(2, self.params.lowcut.value());
+        let want = [self.params.lowboost.value(), self.params.hiboost.value(), self.params.lowcut.value()];
+        if want != self.applied {
+            fx.l.set_low_boost(1, want[0]);
+            fx.r.set_low_boost(1, want[0]);
+            fx.l.set_high_boost(3, 2, want[1]);
+            fx.r.set_high_boost(3, 2, want[1]);
+            fx.l.set_low_cut(2, want[2]);
+            fx.r.set_low_cut(2, want[2]);
+            self.applied = want;
+        }
         for mut samples in buffer.iter_samples() {
             let gain = self.params.output.smoothed.next();
             let clean = |x: f32| if x.is_finite() { x } else { 0.0 };

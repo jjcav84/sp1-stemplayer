@@ -6,7 +6,7 @@
 use crate::math::{F32Ext, F64Ext};
 use crate::synth::envelope::EnvGen;
 use crate::synth::filter::Hpf;
-use crate::synth::osc::softclip;
+use crate::synth::osc::{softclip, Noise};
 use crate::synth::pan::pan2;
 
 /// brk — forward sample player.
@@ -36,6 +36,33 @@ impl<'a> Brk<'a> {
             amp, pan,
             done: false,
         }
+    }
+    /// colorize — per-hit performance variance: real hits never repeat exactly.
+    /// rate (pitch+speed) +/-0.4%, amp +/-4%, decay +/-4%, pan micro-jitter.
+    /// Deterministic per seed — reproducible humanization.
+    pub fn colorize(&mut self, seed: u32, sr: f32, decay: f32) {
+        self.colorize_impl(seed, sr, decay, true);
+    }
+    /// machine one-shot variance: amp/decay/pan only — rate variance detunes
+    /// overlapping kick rings against each other and the beat frequency flaps
+    /// like a flip-flop sandal. drum machines don't drift pitch per hit.
+    pub fn colorize_machine(&mut self, seed: u32, sr: f32, decay: f32) {
+        self.colorize_impl(seed, sr, decay, false);
+    }
+    fn colorize_impl(&mut self, seed: u32, sr: f32, decay: f32, rate_var: bool) {
+        let mut n = Noise::new(seed.max(1));
+        let r_rate = n.tick();
+        let r_amp = n.tick();
+        let r_dec = n.tick();
+        let r_pan = n.tick();
+        if rate_var {
+            self.step *= (1.0 + r_rate * 0.004) as f64;
+        }
+        self.amp *= 1.0 + r_amp * 0.04;
+        self.pan = (self.pan + r_pan * 0.02).clamp(-1.0, 1.0);
+        let d = decay * (1.0 + r_dec * 0.04);
+        self.env = EnvGen::linen_curve(sr, 0.001, 0.0, d, -6.0);
+        self.env.scale = 1.0;
     }
     pub fn tick(&mut self) -> [f32; 2] {
         if self.done {

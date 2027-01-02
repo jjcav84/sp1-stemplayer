@@ -1,0 +1,129 @@
+# SP-1 agent notes
+
+## CI — ci-gate poller, not GitHub Actions
+
+The GitHub account is billing-locked — Actions jobs never start ("account is
+locked due to a billing issue"). The `.github/workflows/release.yml` exists as
+documentation of the intended pipeline but is UNVERIFIED — it has never run.
+
+Real CI is the owner's `repo-ci-runner` poller on the mini (192.168.1.104,
+`ssh mini`):
+
+- conf: `~/.config/repo-ci/sp1.conf` — polls origin/phase-4-voices-and-machines
+  head + open PR heads, gates each SHA in a detached worktree, posts commit
+  statuses as `sp1/ci-gate`
+- gate: `~/.config/repo-ci/gates/sp1.sh` — builds all 19 plugins linux +
+  windows-cross, artifact counts, clap-validator conformance, sp1-dsp tests
+- shared target caches: `~/.cache/repo-ci/sp1-target{,-win}` — cold gate is
+  15+ min, warm much less
+- logs: `~/.cache/repo-ci/sp1/logs/`
+
+## Build facts (hard-won)
+
+- xtask bundler writes all platforms into `<target-dir>/bundled` — separate
+  CARGO_TARGET_DIR per platform/arch or they clobber each other
+- windows cross-build needs REAL mingw (`x86_64-w64-mingw32-gcc`), not zig —
+  the zig wrapper rejects the `.def` argument form. Never re-add the linker
+  hardwire to `.cargo/config.toml`
+- macOS universal: `cargo xtask bundle-universal` — the toolchain lipos
+  itself; the manual per-arch merge dance was reinventing a built-in
+- 19 fx crates list: crushdepth shard bulkhead lathe turbine anvil pendulum
+  gearshift caliper mastering slam vt5 nvelope emtplate forge gauge foundry
+  smithy micrometer
+
+## Device
+
+- Bootloader: hold Track1+Track4 WHILE connecting USB-C, hold until Track1
+  LED lights. Enumerates as cu.usbmodemF63059* — 60s window.
+- flash_sp1.sh handles both live-app and already-in-bootloader cases.
+- REPL probes with Ctrl-C KILL the running player app — the device then
+  looks "off" (no LEDs/buttons) while still enumerating. Ctrl-D soft-reload
+  restarts it. Never probe the REPL while verifying playback.
+
+## Validation
+
+- clap-validator conformance on all 19 — a copy lives at `~/bin/clap-validator`
+  on the mini
+- validator's denormal test is a TIMING test (denormal input vs normal, warn
+  past 2x) and wall-clock-noise-dominated on a loaded build host — same binary
+  measures 1.3x-3.2x. Machine-level controlled harness:
+  `cargo run --release -p sp1-dsp --example machine_daz_test` — THAT is the
+  reliable evidence channel.
+- parity goldens (test/parity/) predate VT5/SLAM joining the chain — stem 4
+  differs wholesale, intentional machine evolution. Regeneration is an owner
+  decision.
+
+
+## Plugin authoring lessons (hard-won, v0.4.0 program)
+
+- EVERY output sample must be written even when the voice is silent —
+  hosts fail "left unwritten" otherwise. No early-return skip paths.
+- Nyquist discipline: any Hz parameter or internal fixed filter frequency
+  must clamp to sr*0.45 — the validator sweeps rates down to 1kHz. All
+  clamps are inert at 48k (chain max is 7kHz) so the golden cannot move.
+- Frequency/time params: FloatRange::skew_factor(-2.0). gain_skew_factor
+  is for GAIN params only — misusing it yields NaN normalization.
+- Constructor-baked coefficients (ADSRs, LC bands): either rebuild on
+  tracked-change, or construct fresh at note-on (envelope times are
+  note-scoped — panel moves never zipper a sounding note).
+- Instruments: MIDI_INPUT = MidiConfig::Basic, events via
+  context.next_event() with buffer-splitting at event.timing(). Monosynths:
+  last-note-priority held-stack. Drum/percussion voices: construction IS
+  the trigger, slot-pool polyphony, velocity scales amp.
+- Score-paradigm voices (linen envelopes, no gate): Note Length is a
+  panel param — the honest MIDI mapping.
+
+## Machines (ssh topology)
+
+- MacBook user is `jacobcavazos` — `ssh jacobcavazos@macbook-pro`
+  (the ssh-config `User orkidlabs` line does NOT apply there; auth fails
+  with the wrong user). arm64, both apple-darwin rust targets installed.
+- macOS universal plugins: `cargo xtask bundle-universal -p ... --release`
+  on the MacBook (nice-plug xtask built-in; macOS only).
+- The mini's repo-ci units are SYSTEMD SYSTEM units
+  (/etc/systemd/system/repo-ci.timer) — `systemctl --user` finds nothing.
+- The mini gates orkid+sp1 SERIALLY — a busy orkid gate delays sp1.
+- rsync mirrors (mini+macbook) are not git checkouts — sync crates/,
+  xtask/, Cargo.toml, Cargo.lock explicitly.
+- NEVER use relative paths in exec chains — the shell cwd drifts to
+  ~/workspace/chat_service between calls. Absolute paths or leading
+  `cd /home/orkidlabs/sp1-stemplayer &&` always.
+
+## Plugin authoring — round two (2026-01-01)
+
+- **VST3 class IDs are exactly 16 bytes** — count before writing. `sp1linndrum000000` (17) and `sp1seq30300000000` (17) both failed compile. The pattern: `sp1` + shortname + zero-pad to 16.
+- **Embedded sample ROM** — brk/linndrum embed PCM via `include_bytes!` of raw s16le mono files in `src/data/` (generated by stripping wav headers with python). Decode once per process into `Box::leak`'d statics behind a `OnceLock` — intentional leak, embedded-ROM semantics. Warm the cache in `activate()` so allocation never happens in the audio thread.
+- **Lifetime-bound voices** (`Brk<'a>`, `Linndrum<'a>` borrow their sample) — the leaked `&'static [f32]` sidesteps the self-referential-struct problem cleanly.
+- **Host-synced sequencing** — nice-plug `context.transport()` gives `playing`/`tempo`/`pos_beats`. sequencer303 rebuilds its sequencer on the false->true play edge and on >0.5bpm tempo drift; output is silent when the transport isn't playing.
+- **Validator grep trap** — `--only-failed` output still contains the literal word "failed" in the summary line (`0 failed`). Counting grep hits for FAIL manufactures false failures; read the `tests run` summary line instead.
+- **cargo xtask bundle accepts multiple `-p` in one invocation** (the gate does this and passes). An empty `-p` list is what produces the `requires a SPEC format value` error — that failure was a botched nohup env-var handoff, not an xtask limitation.
+- **bundle-universal's merge step is unreliable at 48 crates** — it produced only 39 single-arch bundles with the per-arch dylibs all present. The deterministic path: `lipo -create` the two arch dylibs into each bundle's `Contents/MacOS/<crate>` binary, strip `_CodeSignature`, re-sign adhoc (`codesign --force --sign -`). Verified with `lipo -info` per artifact.
+- **Never rsync workspace metadata into a machine mid-build** — the running build re-resolves the workspace and can pick up half-written crates.
+
+## CI infrastructure — round three additions (2027-01-01)
+
+- **pluginval** (Tracktion, v1.0.4) validates the VST3 artifacts — lives at `~/bin/pluginval/pluginval` on the mini, runs headless. Invoked per-plugin in the gate at strictness 5, ~2s per plugin. Success marker: literal `SUCCESS` in stdout plus exit 0 — both are checked.
+- **macOS is in the gate** — after windows/dsp-tests, the gate rsyncs the worktree to `jacobcavazos@macbook-pro:sp1-ci-build/` (fixed incremental dir, `--delete` but excluding `target/` so cargo caches survive), runs `bundle-universal`, then the manual lipo merge (`/tmp/sp1-lipo-merge-gate.py`, written fresh each run), and pulls `target/macos-universal-final/` back to `~/.cache/repo-ci/sp1-target-mac/bundled/` on the mini — that cache is the release-zip source.
+- **mini cannot tcp-connect to the macbook directly** — wireguard ping passes, tcp connect times out (unspent forensics; direct-path routing asymmetry suspected). The gate path jumps through the dell: `ssh -J orkidlabs@192.168.1.179 jacobcavazos@macbook-pro.tail01ad.ts.net`. The mini's ed25519 pubkey is in the macbook's authorized_keys.
+- **Skip semantics by design**: unreachable macbook = loud `GATE-NOTE` skip, gate still passes on the other stages (an asleep laptop must not fail every push); reachable macbook + build failure = hard `GATE-FAIL`.
+- **Editing gate scripts**: never in-place — write the new file and `mv` atomically. The running bash keeps the old inode; new runs pick up the new content. An in-place edit mid-run caused a false failure once.
+
+## Release process — the checklist that prevents version-mismatch defects
+
+Every release, in order — no exceptions (the 0.3.1-in-v0.4.0 defect and the
+near-repeat in v0.4.1 both came from skipping step 1):
+
+1. **Bump crate versions FIRST** — sed all `crates/sp1-*/Cargo.toml` version
+   fields to the target version, commit, push. The plugin-internal version
+   IS `CARGO_PKG_VERSION` — there is no other source.
+2. Wait for the ci-gate on the bump commit to go green — the gate produces
+   all three platforms' artifacts in the mini caches
+   (`~/.cache/repo-ci/sp1-target{,-win,-mac}/bundled`).
+3. Assemble with `/tmp/sp1-release-assemble.sh <version>` on the mini —
+   count-symmetric across platforms or it refuses.
+4. **Verify the version strings in the binaries** (`strings | grep`) on all
+   three platforms BEFORE uploading — the cost of a mismatch is a re-cut.
+5. Tag at the exact commit the artifacts were built from, then
+   `gh release create` — never tag before the gate is green.
+6. Deleting/replacing a tag turns its release into a DRAFT — republish with
+   `gh release edit <tag> --draft=false` after any tag surgery.

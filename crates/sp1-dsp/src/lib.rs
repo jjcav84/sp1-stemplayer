@@ -10,6 +10,7 @@
 #[macro_use]
 extern crate alloc;
 
+pub mod ftz;
 pub mod math;
 
 pub const SR: usize = 48000;
@@ -27,3 +28,5 @@ pub mod composition;
 pub mod frontend;
 #[cfg(feature = "std")]
 pub mod render;
+pub mod lonely;
+pub mod render_lonely;

@@ -1,0 +1,121 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CRATES: >-
+    sp1-fx-crushdepth sp1-fx-shard sp1-fx-bulkhead sp1-fx-lathe sp1-fx-turbine
+    sp1-fx-anvil sp1-fx-pendulum sp1-fx-gearshift sp1-fx-caliper sp1-fx-mastering
+    sp1-fx-slam sp1-fx-vt5 sp1-fx-nvelope sp1-fx-emtplate sp1-fx-forge sp1-fx-gauge
+    sp1-fx-foundry sp1-fx-smithy sp1-fx-micrometer sp1-fx-chorus
+    sp1-fx-harmonizer sp1-fx-spaces sp1-fx-sp1200 sp1-fx-transfer sp1-fx-oxide
+    sp1-fx-dust sp1-fx-press sp1-fx-boilerroom sp1-fx-comp sp1-fx-cutter sp1-fx-ds404
+    sp1-fx-nseq2 sp1-voice-tb303 sp1-voice-rev2 sp1-voice-tanzmaus sp1-voice-roland
+    sp1-voice-moog sp1-voice-system700 sp1-voice-apxperc sp1-voice-bell
+    sp1-voice-mbase sp1-voice-xbasekick sp1-voice-xhat sp1-voice-xsnare sp1-voice-juno
+    sp1-voice-jupiter sp1-voice-pulseplus sp1-voice-matriarch
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: bundle all plugins
+        run: |
+          ARGS=""; for c in $CRATES; do ARGS="$ARGS -p $c"; done
+          cargo xtask bundle $ARGS --release
+      - name: clap-validator conformance
+        run: |
+          curl -sL -o /tmp/cv.zip https://github.com/free-audio/clap-validator/releases/download/0.4.1/clap-validator-0.4.1-127-g152b982-ubuntu-22.04.zip
+          cd /tmp && unzip -q -o cv.zip && cd - >/dev/null
+          FAIL=0
+          for p in target/bundled/*.clap; do
+            OUT=$(/tmp/clap-validator validate "$p" --only-failed 2>/dev/null)
+            if echo "$OUT" | grep -q FAIL; then
+              echo "VALIDATOR FAIL: $p"
+              echo "$OUT"
+              FAIL=1
+            fi
+          done
+          exit $FAIL
+      - name: package
+        run: |
+          cd target/bundled
+          zip -q -r "$OLDPWD/sp1-machine-shop-linux-x86_64.zip" *.clap *.vst3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: sp1-machine-shop-linux-x86_64.zip
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - name: install mingw
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: cross-build all plugins
+        run: |
+          ARGS=""; for c in $CRATES; do ARGS="$ARGS -p $c"; done
+          CARGO_TARGET_DIR=target/win \
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+            cargo xtask bundle $ARGS --release --target x86_64-pc-windows-gnu
+      - name: package
+        run: |
+          cd target/win/bundled
+          zip -q -r "$OLDPWD/sp1-machine-shop-windows-x86_64.zip" *.clap *.vst3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: sp1-machine-shop-windows-x86_64.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: build universal
+        run: |
+          ARGS=""; for c in $CRATES; do ARGS="$ARGS -p $c"; done
+          cargo xtask bundle-universal $ARGS --release
+      - name: package
+        run: |
+          cd target/bundled
+          zip -q -r "$OLDPWD/sp1-machine-shop-macos-universal.zip" *.clap *.vst3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: sp1-machine-shop-macos-universal.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*"
+          merge-multiple: true
+      - name: version the artifacts
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          for f in sp1-machine-shop-*.zip; do
+            mv "$f" "$(echo "$f" | sed "s/sp1-machine-shop-/sp1-machine-shop-${TAG}-/")"
+          done
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: sp1-machine-shop-*.zip
+          generate_release_notes: true
