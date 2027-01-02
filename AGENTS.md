@@ -9,10 +9,10 @@ documentation of the intended pipeline but is UNVERIFIED — it has never run.
 Real CI is the owner's `repo-ci-runner` poller on the mini (192.168.1.104,
 `ssh mini`):
 
-- conf: `~/.config/repo-ci/sp1.conf` — polls origin/phase-4-voices-and-machines
+- conf: `~/.config/repo-ci/sp1.conf` — polls origin/master (mainline since 2027-01-02 — feature branches cut off master, phase branches retired)
   head + open PR heads, gates each SHA in a detached worktree, posts commit
   statuses as `sp1/ci-gate`
-- gate: `~/.config/repo-ci/gates/sp1.sh` — builds all 19 plugins linux +
+- gate: `~/.config/repo-ci/gates/sp1.sh` — builds all fx plugins linux +
   windows-cross, artifact counts, clap-validator conformance, sp1-dsp tests
 - shared target caches: `~/.cache/repo-ci/sp1-target{,-win}` — cold gate is
   15+ min, warm much less
@@ -27,7 +27,7 @@ Real CI is the owner's `repo-ci-runner` poller on the mini (192.168.1.104,
   hardwire to `.cargo/config.toml`
 - macOS universal: `cargo xtask bundle-universal` — the toolchain lipos
   itself; the manual per-arch merge dance was reinventing a built-in
-- 19 fx crates list: crushdepth shard bulkhead lathe turbine anvil pendulum
+- the original 19 fx crates list: crushdepth shard bulkhead lathe turbine anvil pendulum
   gearshift caliper mastering slam vt5 nvelope emtplate forge gauge foundry
   smithy micrometer
 
