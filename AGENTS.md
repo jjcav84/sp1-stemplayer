@@ -107,3 +107,23 @@ Real CI is the owner's `repo-ci-runner` poller on the mini (192.168.1.104,
 - **mini cannot tcp-connect to the macbook directly** — wireguard ping passes, tcp connect times out (unspent forensics; direct-path routing asymmetry suspected). The gate path jumps through the dell: `ssh -J orkidlabs@192.168.1.179 jacobcavazos@macbook-pro.tail01ad.ts.net`. The mini's ed25519 pubkey is in the macbook's authorized_keys.
 - **Skip semantics by design**: unreachable macbook = loud `GATE-NOTE` skip, gate still passes on the other stages (an asleep laptop must not fail every push); reachable macbook + build failure = hard `GATE-FAIL`.
 - **Editing gate scripts**: never in-place — write the new file and `mv` atomically. The running bash keeps the old inode; new runs pick up the new content. An in-place edit mid-run caused a false failure once.
+
+## Release process — the checklist that prevents version-mismatch defects
+
+Every release, in order — no exceptions (the 0.3.1-in-v0.4.0 defect and the
+near-repeat in v0.4.1 both came from skipping step 1):
+
+1. **Bump crate versions FIRST** — sed all `crates/sp1-*/Cargo.toml` version
+   fields to the target version, commit, push. The plugin-internal version
+   IS `CARGO_PKG_VERSION` — there is no other source.
+2. Wait for the ci-gate on the bump commit to go green — the gate produces
+   all three platforms' artifacts in the mini caches
+   (`~/.cache/repo-ci/sp1-target{,-win,-mac}/bundled`).
+3. Assemble with `/tmp/sp1-release-assemble.sh <version>` on the mini —
+   count-symmetric across platforms or it refuses.
+4. **Verify the version strings in the binaries** (`strings | grep`) on all
+   three platforms BEFORE uploading — the cost of a mismatch is a re-cut.
+5. Tag at the exact commit the artifacts were built from, then
+   `gh release create` — never tag before the gate is green.
+6. Deleting/replacing a tag turns its release into a DRAFT — republish with
+   `gh release edit <tag> --draft=false` after any tag surgery.
